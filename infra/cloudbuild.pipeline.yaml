@@ -1,0 +1,16 @@
+# Cloud Build config that builds and pushes the pipeline job image.
+# Invoked by infra/setup_gcp_scheduler.sh:
+#   gcloud builds submit --config infra/cloudbuild.pipeline.yaml --substitutions _IMAGE=<image> .
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args:
+      - build
+      - -f
+      - Dockerfile.pipeline
+      - -t
+      - ${_IMAGE}
+      - .
+images:
+  - ${_IMAGE}
+options:
+  logging: CLOUD_LOGGING_ONLY

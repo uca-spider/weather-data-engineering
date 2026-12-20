@@ -1,0 +1,13 @@
+# Runtime dependencies for the scheduled Cloud Run Job (src/pipeline_runner.py).
+# Kept separate from requirements.txt so the job image does not carry the
+# Airflow provider stack.
+google-cloud-bigquery==3.16.0
+requests==2.31.0
+python-dotenv==1.0.0
+
+# dbt transformation
+dbt-bigquery==1.7.4
+
+# Required by dbt-bigquery / BigQuery client for dataframe and Arrow types
+db-dtypes
+pyarrow

@@ -1,0 +1,32 @@
+# Keep secrets and local-only files out of the Docker build context.
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+credentials/
+venv/
+.venv/
+
+# Not needed by the pipeline image
+airflow/
+docs/
+tests/
+docker-compose.yml
+docker-build.log
+requirements*.txt
+!requirements-pipeline.txt
+Dockerfile
+Dockerfile.pipeline
+infra/
+
+# dbt local artifacts
+dbt/**/target/
+dbt/**/logs/
+dbt/**/.user.yml
+dbt/**/dbt_packages/
+dbt/**/__pycache__/
+
+**/__pycache__/
+*.pyc
+*.log

@@ -1,14 +1,28 @@
 weather_dbt:
-  target: dev
+  # "dev" uses a service-account key file (local machine / Airflow container).
+  # "cloud" uses Application Default Credentials from the Cloud Run runtime
+  # service account, so no key file is needed in the scheduled runner.
+  # Select with DBT_TARGET=cloud (set by infra/setup_gcp_scheduler.sh).
+  target: "{{ env_var('DBT_TARGET', 'dev') }}"
   outputs:
     dev:
       type: bigquery
       method: service-account
-      project: weather-513509
+      project: "{{ env_var('GCP_PROJECT_ID', 'weather-513509') }}"
       dataset: weather_data_staging
       threads: 4
       keyfile: "{{ env_var('GOOGLE_APPLICATION_CREDENTIALS', '/opt/airflow/credentials/gcp-credentials.json') }}"
-      location: asia-southeast2
+      location: "{{ env_var('GCP_REGION', 'asia-southeast2') }}"
+      timeout_seconds: 300
+      priority: interactive
+      retries: 1
+    cloud:
+      type: bigquery
+      method: oauth
+      project: "{{ env_var('GCP_PROJECT_ID', 'weather-513509') }}"
+      dataset: weather_data_staging
+      threads: 4
+      location: "{{ env_var('GCP_REGION', 'asia-southeast2') }}"
       timeout_seconds: 300
       priority: interactive
       retries: 1

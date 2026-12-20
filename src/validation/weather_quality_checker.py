@@ -2,7 +2,8 @@
 Weather Data Quality & Observability Suite
 ===========================================
 Modul audit mutu data untuk memvalidasi Freshness, Completeness,
-dan Deteksi Anomali Iklim Tropis pada data mart BigQuery.
+Deteksi Anomali Iklim Tropis, dan Schedule Adherence (tidak ada slot
+jadwal 6 jam yang terlewat) pada data mart BigQuery.
 Hasil audit disimpan ke tabel `weather_data_marts.data_quality_audit_log`.
 """
 
@@ -152,6 +153,83 @@ class WeatherQualityChecker:
             "message": msg
         }
 
+    def check_schedule_gaps(self) -> Dict:
+        """Pilar 4: Schedule adherence - pastikan tidak ada slot jadwal 6 jam yang terlewat.
+
+        Satu batch = observasi dari satu kali load. Timestamp tiap kota di-fetch
+        berurutan dalam hitungan detik, jadi batch dikelompokkan setelah dibulatkan
+        ke menit. Gap dihitung antar-batch berurutan dalam 24 jam terakhir:
+        jadwal nominal 6 jam, toleransi 1 jam (PASS <= 7 jam), WARN <= 12 jam,
+        FAIL > 12 jam (satu slot terlewat atau lebih).
+        """
+        query = f"""
+            WITH batches AS (
+                SELECT TIMESTAMP_TRUNC(observation_timestamp, MINUTE) AS batch_ts
+                FROM `{self.fact_table_id}`
+                WHERE observation_timestamp >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 24 HOUR)
+                GROUP BY batch_ts
+            ),
+            gaps AS (
+                SELECT
+                    batch_ts,
+                    TIMESTAMP_DIFF(
+                        batch_ts,
+                        LAG(batch_ts) OVER (ORDER BY batch_ts),
+                        SECOND
+                    ) / 3600.0 AS gap_hours
+                FROM batches
+            )
+            SELECT
+                MAX(gap_hours) AS max_gap_hours,
+                COUNT(*) AS batch_count
+            FROM gaps
+        """
+        row = list(self.client.query(query).result())[0]
+        batch_count = row["batch_count"] or 0
+        max_gap = row["max_gap_hours"]
+
+        warn_hours = 7.0
+        fail_hours = 12.0
+
+        if batch_count < 2:
+            # Kurang dari dua batch dalam 24 jam: gap tidak bisa diukur lewat LAG,
+            # tapi ini sendiri bukti jadwal terlewat.
+            gap_hours = 24.0
+            status = "FAIL"
+            msg = (
+                f"CRITICAL SCHEDULE GAP: hanya {batch_count} batch data dalam 24 jam terakhir "
+                f"(seharusnya ~4 batch per hari). Slot jadwal terlewat!"
+            )
+        else:
+            gap_hours = round(max_gap, 2)
+            if gap_hours <= warn_hours:
+                status = "PASS"
+                msg = (
+                    f"Jadwal terpenuhi: gap terbesar {gap_hours} jam dalam 24 jam terakhir "
+                    f"({batch_count} batch, SLA <= {warn_hours} jam)."
+                )
+            elif gap_hours <= fail_hours:
+                status = "WARN"
+                msg = (
+                    f"Jadwal meleset: gap {gap_hours} jam dalam 24 jam terakhir "
+                    f"({batch_count} batch, SLA <= {warn_hours} jam)."
+                )
+            else:
+                status = "FAIL"
+                msg = (
+                    f"CRITICAL SCHEDULE GAP: tidak ada data selama {gap_hours} jam dalam "
+                    f"24 jam terakhir ({batch_count} batch). Slot jadwal terlewat!"
+                )
+
+        return {
+            "check_name": "schedule_gap",
+            "check_category": "schedule",
+            "status": status,
+            "metric_value": float(gap_hours),
+            "threshold": f"<= {warn_hours} hours (nominal 6h schedule, 24h window)",
+            "message": msg
+        }
+
     def run_all_checks(self) -> Tuple[float, List[Dict]]:
         """Menjalankan seluruh rangkaian tes dan menghitung skor mutu data kumulatif."""
         print("=" * 60)
@@ -162,6 +240,7 @@ class WeatherQualityChecker:
             self.check_freshness(),
             self.check_completeness(),
             self.check_climate_anomalies(),
+            self.check_schedule_gaps(),
         ]
 
         # Hitung skor mutu data (PASS = 1.0, WARN = 0.5, FAIL = 0.0)

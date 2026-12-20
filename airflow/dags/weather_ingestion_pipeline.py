@@ -3,7 +3,7 @@ Weather Ingestion Pipeline DAG
 ================================
 Production DAG to fetch weather data and load to BigQuery
 
-Schedule: Every 6 hours (00:00, 06:00, 12:00, 18:00 UTC)
+Schedule: Every 6 hours, minute 19 (matches the cloud schedule)
 Cities: Jakarta, Surabaya, Bandung, Medan, Makassar
 
 Author: Weather Data Engineering Project
@@ -188,7 +188,7 @@ with DAG(
     dag_id='weather_ingestion_pipeline',
     description='Fetch weather data from OpenWeatherMap and load to BigQuery',
     default_args=default_args,
-    schedule_interval='0 */6 * * *',  # Every 6 hours
+    schedule_interval='19 */6 * * *',  # Every 6 hours, minute 19 (same cadence as Cloud Scheduler)
     catchup=False,
     tags=['production', 'weather', 'bigquery', 'sprint2'],
 ) as dag:

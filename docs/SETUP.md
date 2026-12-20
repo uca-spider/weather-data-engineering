@@ -406,12 +406,135 @@ lsof -i :8080
 
 ---
 
-## Running in GitHub Actions instead
+## Scheduler in Cloud Run + Cloud Scheduler
 
-The scheduled run in `.github/workflows/weather_pipeline.yml` needs no Docker.
-Add the repository secrets `GCP_SA_KEY` (service-account JSON), `GCP_PROJECT_ID` and
-`OPENWEATHER_API_KEY`, then trigger it from the Actions tab. The dataset name
-(`weather_data`) is fixed in the workflow file.
+This is the primary scheduled runner: Cloud Scheduler triggers a Cloud Run Job
+every 6 hours (`19 */6 * * *`, UTC) and the job runs
+`python src/pipeline_runner.py` (fetch → load → dbt run/test → quality audit).
+It replaces the GitHub Actions `schedule` trigger, which was best-effort (only
+51 of ~115 slots ran between 21 Nov and 20 Dec 2026).
+
+### Prerequisites
+
+- `gcloud` CLI installed and authenticated (`gcloud auth login`) with permissions
+  to manage Cloud Run, Cloud Scheduler, Secret Manager, Artifact Registry,
+  Cloud Build and IAM
+- Billing enabled on the GCP project (already needed for BigQuery)
+- The three BigQuery datasets exist: `python src/setup_dbt_datasets.py`
+
+**Authentication options.** `gcloud auth login` (your own user account) is the
+simplest and needs no key file. A service-account key also works:
+
+```bash
+gcloud auth activate-service-account --key-file=credentials/gcp-credentials.json
+```
+
+but that account needs admin-level roles, because the script enables APIs,
+creates service accounts, grants IAM bindings and deploys Cloud Run/Scheduler
+resources: Service Usage Admin, Cloud Run Admin, Cloud Scheduler Admin, Secret
+Manager Admin, Artifact Registry Admin, Cloud Build Editor, Service Account
+Admin, Project IAM Admin, Service Account User and Storage Admin (the last one
+for the `gcloud builds submit` staging bucket). The BigQuery-only key in
+`credentials/` (`weather@weather-513509.iam.gserviceaccount.com`) is **not**
+enough. The key is only used to provision; at runtime the Cloud Run Job uses its
+own runtime service account and no key file. Running this section in
+**Cloud Shell** is another option: `gcloud` and authentication are already set
+up there.
+
+### Provision
+
+```bash
+# from the repository root
+OPENWEATHER_API_KEY=your_openweathermap_key bash infra/setup_gcp_scheduler.sh
+```
+
+The script is idempotent (safe to re-run). It creates or updates:
+
+| Resource | Default name | Notes |
+|----------|--------------|-------|
+| Artifact Registry repo | `weather-pipeline` (region `asia-southeast2`) | Docker image repository |
+| Pipeline image | `asia-southeast2-docker.pkg.dev/PROJECT_ID/weather-pipeline/pipeline:latest` | Built from `Dockerfile.pipeline` via `infra/cloudbuild.pipeline.yaml` |
+| Runtime service account | `weather-pipeline-sa` | `roles/bigquery.dataEditor`, `roles/bigquery.jobUser`, `roles/secretmanager.secretAccessor` on the API-key secret only |
+| Scheduler service account | `weather-scheduler-sa` | `roles/run.invoker` on the Cloud Run Job only |
+| Secret Manager secret | `weather-pipeline-openweather-api-key` | Holds `OPENWEATHER_API_KEY` |
+| Cloud Run Job | `weather-pipeline` | 1 vCPU, 512 MiB, 1 task, timeout 15m, `--max-retries 1`, env `DBT_TARGET=cloud` (ADC, no key file) |
+| Cloud Scheduler job | `weather-pipeline-6h` | `19 */6 * * *` UTC, POST to `run.googleapis.com/.../jobs/weather-pipeline:run` with an OAuth token |
+
+Re-running without `OPENWEATHER_API_KEY` reuses the stored secret version. The
+image, job and scheduler job are updated in place.
+
+### Guardrails (keeping cost inside the free tier)
+
+At 1 vCPU / 512 MiB, ~2 minutes per run and 4 runs a day, the job uses about
+14,400 vCPU-seconds and 7,200 GiB-seconds per month, well inside the Cloud Run
+Jobs free tier (240,000 vCPU-seconds and 450,000 GiB-seconds per month).
+Cloud Scheduler (3 jobs free per billing account), Secret Manager and Cloud
+Build are also within their free tiers. Even without the free tier, Cloud Run
+would cost roughly $0.27/month at this size.
+
+- Job limits: 1 vCPU, 512 MiB, `--task-timeout 15m`, `--max-retries 1` so a hung
+  run cannot burn time indefinitely
+- Scheduler retries are disabled (`--max-retry-attempts 0`) because the loader is
+  not idempotent yet; a scheduler retry after a partial failure could append
+  duplicate raw rows
+- Set a billing budget alert once (console: **Billing → Budgets & alerts → Create
+  budget**, scope to this project, amount e.g. `$5`, alerts at 50% and 100% of
+  actual spend). Cloud Run free-tier usage is not charged, so the alert is only a
+  safety net against runaway usage
+
+### Verify
+
+```bash
+# Run the job once manually and wait for it to finish
+gcloud run jobs execute weather-pipeline --region asia-southeast2 --wait
+
+# Check the latest executions
+gcloud run jobs executions list --job weather-pipeline --region asia-southeast2 --limit 5
+
+# Trigger the scheduler immediately instead of waiting for the next slot
+gcloud scheduler jobs run weather-pipeline-6h --location asia-southeast2
+
+# Read the job logs
+gcloud logging read 'resource.type="cloud_run_job" AND resource.labels.job_name="weather-pipeline"' \
+  --limit 50 --freshness=1d
+```
+
+A healthy run ends with `ALL PIPELINE STAGES COMPLETED SUCCESSFULLY` and adds 5
+rows to `raw_weather_data` plus 4 rows (freshness, completeness, climate range,
+schedule gap) to `weather_data_marts.data_quality_audit_log`.
+
+### Cleanup
+
+```bash
+gcloud scheduler jobs delete weather-pipeline-6h --location asia-southeast2
+gcloud run jobs delete weather-pipeline --region asia-southeast2
+gcloud artifacts repositories delete weather-pipeline --location asia-southeast2
+gcloud secrets delete weather-pipeline-openweather-api-key
+gcloud iam service-accounts delete weather-pipeline-sa@PROJECT_ID.iam.gserviceaccount.com
+gcloud iam service-accounts delete weather-scheduler-sa@PROJECT_ID.iam.gserviceaccount.com
+```
+
+### Troubleshooting
+
+- **Scheduler execution shows 403 / permission denied**: the scheduler service
+  account needs `roles/run.invoker` on the job. Re-run the setup script or check
+  with `gcloud run jobs get-iam-policy weather-pipeline --region asia-southeast2`.
+- **dbt fails with authentication errors in the job**: confirm the job has
+  `DBT_TARGET=cloud` and that `weather-pipeline-sa` has `roles/bigquery.dataEditor`
+  and `roles/bigquery.jobUser`.
+- **`schedule_gap` is WARN/FAIL right after cutover**: expected while the
+  trailing 24-hour window still contains gaps from the old GitHub Actions
+  schedule. It clears after 24 hours of the new schedule.
+
+---
+
+## Manual run in GitHub Actions
+
+`.github/workflows/weather_pipeline.yml` no longer has a `schedule` trigger; it
+needs no Docker and remains for manual or emergency runs. Add the repository
+secrets `GCP_SA_KEY` (service-account JSON), `GCP_PROJECT_ID` and
+`OPENWEATHER_API_KEY`, then trigger it from the Actions tab with **Run workflow**.
+The dataset name (`weather_data`) is fixed in the workflow file.
 
 ---
 

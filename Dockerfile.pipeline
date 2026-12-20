@@ -1,0 +1,20 @@
+# Runtime image for the scheduled Cloud Run Job (src/pipeline_runner.py).
+# The local Airflow stack keeps using ./Dockerfile; this image only carries
+# the ELT pipeline: fetch -> load -> dbt run/test -> quality audit.
+FROM python:3.11-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    DBT_LOG_PATH=/tmp/dbt_logs \
+    DBT_TARGET_PATH=/tmp/dbt_target
+
+WORKDIR /app
+
+COPY requirements-pipeline.txt /app/requirements-pipeline.txt
+RUN pip install --no-cache-dir -r /app/requirements-pipeline.txt
+
+COPY src/ /app/src/
+COPY dbt/ /app/dbt/
+
+CMD ["python", "src/pipeline_runner.py"]

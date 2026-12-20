@@ -1,6 +1,6 @@
 """
-Standalone Cloud Pipeline Runner (GitHub Actions / Scheduled Runner)
-===================================================================
+Standalone Cloud Pipeline Runner (Cloud Run Job / GitHub Actions)
+=================================================================
 Menjalankan seluruh tahapan ELT end-to-end tanpa memerlukan kontainer Airflow:
 1. Ingestion: OpenWeather API -> BigQuery Raw
 2. Transformation: dbt run & dbt test
@@ -50,7 +50,7 @@ def run_dbt():
     if res_test.returncode != 0:
         raise RuntimeError("dbt tests failed!")
         
-    print("✅ dbt transformations & 24 tests passed successfully.")
+    print("✅ dbt transformations & tests passed successfully.")
 
 
 def run_quality_audit():

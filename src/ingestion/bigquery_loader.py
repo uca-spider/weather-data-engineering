@@ -23,19 +23,24 @@ class BigQueryLoader:
         project_id = os.getenv('GCP_PROJECT_ID')
         dataset_id = os.getenv('GCP_DATASET_ID', 'weather_data')
         
-        if not credentials_path or not project_id:
-            raise ValueError("GCP credentials not configured")
+        if not project_id:
+            raise ValueError("GCP_PROJECT_ID not configured")
         
-        # Load credentials
-        credentials = service_account.Credentials.from_service_account_file(
-            credentials_path,
-            scopes=["https://www.googleapis.com/auth/bigquery"]
-        )
-        
-        self.client = bigquery.Client(
-            credentials=credentials,
-            project=project_id
-        )
+        # Local / Airflow / GitHub Actions: explicit service-account key file.
+        # Cloud Run Job: no key file, use Application Default Credentials from
+        # the runtime service account instead.
+        if credentials_path:
+            credentials = service_account.Credentials.from_service_account_file(
+                credentials_path,
+                scopes=["https://www.googleapis.com/auth/bigquery"]
+            )
+            self.client = bigquery.Client(
+                credentials=credentials,
+                project=project_id
+            )
+        else:
+            logger.info("GOOGLE_APPLICATION_CREDENTIALS not set, using ADC")
+            self.client = bigquery.Client(project=project_id)
         
         self.project_id = project_id
         self.dataset_id = dataset_id

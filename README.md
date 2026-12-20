@@ -8,20 +8,20 @@
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED.svg)](https://www.docker.com/)
 [![Streamlit](https://img.shields.io/badge/Streamlit-dashboard-FF4B4B.svg)](https://streamlit.io/)
 
-A batch ELT pipeline that collects current weather for five Indonesian cities every 6 hours, loads it into **BigQuery**, models it with **dbt**, and checks its health with an automated **data quality audit**. It runs two ways: **Apache Airflow** (Docker Compose) locally, and **GitHub Actions** on a schedule in the cloud. A **Streamlit** dashboard reads the results.
+A batch ELT pipeline that collects current weather for five Indonesian cities every 6 hours, loads it into **BigQuery**, models it with **dbt**, and checks its health with an automated **data quality audit**. In the cloud it runs as a **Cloud Run Job** triggered by **Cloud Scheduler** on a guaranteed 6-hour schedule; the same ELT steps can be run locally with **Apache Airflow** (Docker Compose) or manually from **GitHub Actions**. A **Streamlit** dashboard reads the results.
 
-**Status:** runs end to end two ways — locally with Docker Compose (Airflow), and in the cloud on **GitHub Actions** (scheduled every 6 hours). It has been collecting data since 2 November 2026. Moving the schedule to GitHub Actions removed the gaps caused by the local machine being off, though GitHub Actions scheduled triggers are best-effort and occasionally skip a run (see [Known failures](#known-failures)). It is a portfolio project, not a hosted service.
+**Status:** runs end to end in the cloud on **Cloud Scheduler → Cloud Run Job** (live since 20 December 2026, provisioned with `infra/setup_gcp_scheduler.sh`), locally with Docker Compose (Airflow), and manually via GitHub Actions. It has been collecting data since 2 November 2026. The schedule moved from GitHub Actions, whose `schedule` trigger turned out to be best-effort and ran only about 44% of the slots, to Cloud Scheduler on 20 December 2026 (see [Known failures](#known-failures)). A Cloud Scheduler-triggered run was verified end to end on 20 December 2026 (24/24 dbt tests, 4 audit checks logged). It is a portfolio project, not a hosted service.
 
 ## Results so far
 
-| Metric | Value (as of 22 Nov 2026) |
+| Metric | Value (as of 20 Dec 2026, after the Cloud Scheduler cutover) |
 |--------|---------------------------|
 | Cities covered | 5 (Jakarta, Surabaya, Bandung, Medan, Makassar) |
-| Schedule | every 6 hours (`19 */6 * * *`) — GitHub Actions (UTC) and local Airflow (Asia/Jakarta) |
-| Rows in `raw_weather_data` | 175 (5 cities × 35 loads), 2 Nov – 22 Nov 2026 |
-| Duplicate rows removed by dbt so far | 0 (175 raw rows, 175 unique observations) |
+| Schedule | every 6 hours (`19 */6 * * *`, UTC) — Cloud Scheduler → Cloud Run Job; local Airflow at the same cadence |
+| Rows in `raw_weather_data` | 425 (5 cities × 85 loads), 2 Nov – 20 Dec 2026 |
+| Duplicate rows removed by dbt so far | 0 (425 raw rows, 425 unique observations) |
 | dbt tests | 24 passing |
-| Latest data quality score | 100 / 100 (22 Nov 2026) |
+| Latest data quality score | 87.5 / 100 (20 Dec 2026, first Cloud Scheduler runs: 3 checks PASS, `schedule_gap` WARN 9.02 h from pre-cutover gaps, expected to clear within 24 h) |
 
 ![Airflow DAG graph](docs/images/airflow-dag.png)
 ![dbt lineage](docs/images/dbt-lineage.png)
@@ -33,9 +33,11 @@ A batch ELT pipeline that collects current weather for five Indonesian cities ev
 OpenWeatherMap API
         |
         v
-Orchestration — same ELT steps, two runners:
-  - GitHub Actions: cron every 6 hours (19 */6 * * *, UTC) -> src/pipeline_runner.py (cloud, no local machine needed)
-  - Airflow DAG (local, Docker): every 6 hours, 2 retries, 5-minute delay
+Orchestration — same ELT steps, three runners:
+  - Cloud Scheduler (19 */6 * * *, UTC) -> Cloud Run Job -> src/pipeline_runner.py
+    (primary: guaranteed trigger, runtime service account, no key file)
+  - GitHub Actions workflow_dispatch -> src/pipeline_runner.py (manual / emergency only)
+  - Airflow DAG (local, Docker): 19 */6 * * *, 2 retries, 5-minute delay
 
   fetch_weather
     -> validate_data            (warns only; does not stop the run) [Airflow DAG only]
@@ -57,8 +59,9 @@ Streamlit dashboard (current conditions, historical trends, data quality)
 
 ## Tech stack
 
+- Cloud Scheduler → Cloud Run Job (primary scheduled runner), Artifact Registry, Cloud Build, Secret Manager
 - Apache Airflow 2.8.1 (LocalExecutor), PostgreSQL 14 for Airflow metadata
-- GitHub Actions (scheduled cloud runner for the pipeline)
+- GitHub Actions (`workflow_dispatch` manual runner)
 - Google BigQuery (region `asia-southeast2`)
 - dbt Core with `dbt-bigquery` 1.7.4
 - Python, `requests`, `google-cloud-bigquery`
@@ -81,13 +84,16 @@ dbt tests cover `not_null`, `unique`, and `relationships` on the staging and mar
 
 Quality is checked in three places:
 
-1. **In the Airflow DAG (`validate_data`)**: required fields and plausible ranges for each record. It only logs warnings, and runs only in the Airflow DAG (not in the GitHub Actions run).
+1. **In the Airflow DAG (`validate_data`)**: required fields and plausible ranges for each record. It only logs warnings, and runs only in the Airflow DAG (not in the Cloud Run Job or GitHub Actions run).
 2. **In dbt**: `not_null`, `unique`, and `relationships` tests run after every `dbt run`. A failing test fails the step. Runs in both runners.
-3. **Audit (`WeatherQualityChecker`)**: runs after dbt in both runners, and writes every result to `weather_data_marts.data_quality_audit_log`.
+3. **Audit (`WeatherQualityChecker`)**: runs after dbt in all runners, and writes every result to `weather_data_marts.data_quality_audit_log`.
    - **Freshness**: the latest observation must be within the 7-hour SLA (measured in seconds, so freshly loaded data is never misreported as stale)
    - **Completeness**: all five expected cities must be present
    - **Climate range**: temperature 15-45 °C, humidity 20-100%, pressure 900-1100 hPa
-   - Each check scores PASS (100), WARN (50) or FAIL (0), and the overall score is the average. A critical failure raises an error and stops the run.
+   - **Schedule gap**: batches (one load, grouped to the minute) in the last 24 hours must be at most 7 hours apart. PASS ≤ 7 h, WARN 7–12 h, FAIL > 12 h (a missed 6-hour slot) or fewer than two batches in 24 h. Freshness alone cannot catch a missed schedule, because the audit runs right after a successful load and therefore always sees a fresh observation; the gap check looks at the spacing between batches instead.
+   - Each check scores PASS (100), WARN (50) or FAIL (0), and the overall score is the average of the four checks. A critical failure raises an error and stops the run.
+
+   At cutover, the trailing 24-hour window can still contain gaps from the GitHub Actions era, so the first few audits may record `schedule_gap` as WARN or FAIL; the window is clean after 24 hours of the new schedule.
 
 To read the overall score of the latest audit:
 
@@ -133,17 +139,21 @@ docker compose up -d
 
 Open Airflow at <http://localhost:8080>, log in with the user you set in `.env`, unpause `weather_ingestion_pipeline`, and trigger a run.
 
-### Run in the cloud (GitHub Actions)
+### Run in the cloud (Cloud Scheduler → Cloud Run Job)
 
-The same pipeline runs on a schedule in `.github/workflows/weather_pipeline.yml`, so it does not depend on the local machine being on. It calls `src/pipeline_runner.py`, which runs ingestion, dbt, and the quality audit in one process.
+This is the primary runner: a Cloud Run Job runs `src/pipeline_runner.py` (fetch, load, dbt run/test, quality audit) and is triggered by Cloud Scheduler at `19 */6 * * *` UTC. There is no local machine involved and no service-account key stored: the job runs as a runtime service account (`weather-pipeline-sa`) and reads the API key from Secret Manager (`weather-pipeline-openweather-api-key`).
 
-Set three repository secrets (**Settings → Secrets and variables → Actions**):
+Prerequisites: `gcloud` CLI authenticated with permissions to manage Cloud Run, Cloud Scheduler, Secret Manager, Artifact Registry, Cloud Build and IAM; billing enabled on the project (already required by BigQuery); the three BigQuery datasets from `python src/setup_dbt_datasets.py`.
 
-- `OPENWEATHER_API_KEY` — the OpenWeatherMap key
-- `GCP_PROJECT_ID` — the Google Cloud project id
-- `GCP_SA_KEY` — the full service account JSON
+```bash
+OPENWEATHER_API_KEY=your_key bash infra/setup_gcp_scheduler.sh
+```
 
-Then trigger it from the **Actions** tab with **Run workflow**, or wait for the 6-hour schedule. Note that GitHub only runs `schedule` triggers on a best-effort basis (see [Limitations](#limitations)).
+The script is idempotent. It enables the APIs, creates the Artifact Registry repository, builds `Dockerfile.pipeline` with Cloud Build, creates the two service accounts, stores the API key as a secret version, deploys the Cloud Run Job and creates/updates the Cloud Scheduler job. Later runs without `OPENWEATHER_API_KEY` reuse the stored secret version. See [docs/SETUP.md](docs/SETUP.md#scheduler-in-cloud-run--cloud-scheduler) for the guardrails and verification steps.
+
+### Run manually (GitHub Actions)
+
+`.github/workflows/weather_pipeline.yml` no longer has a `schedule` trigger; it stays as a manual/emergency runner. Set the repository secrets `OPENWEATHER_API_KEY`, `GCP_PROJECT_ID` and `GCP_SA_KEY` (full service account JSON), then trigger it from the **Actions** tab with **Run workflow**. It uses the same `src/pipeline_runner.py`, with the service-account key file.
 
 ### Dashboard
 
@@ -164,14 +174,22 @@ Count DAG runs by state from the Airflow metadata database:
 docker compose exec -T postgres psql -U airflow -d airflow -c "SELECT run_type, state, COUNT(*) FROM dag_run WHERE dag_id='weather_ingestion_pipeline' GROUP BY run_type, state ORDER BY run_type, state;"
 ```
 
-For the cloud runner, check run history in the repository's **Actions** tab.
+For the cloud runner, inspect the Cloud Run Job executions and the scheduler:
+
+```bash
+gcloud run jobs executions list --job weather-pipeline --region asia-southeast2 --limit 10
+gcloud scheduler jobs describe weather-pipeline-6h --location asia-southeast2
+gcloud logging read 'resource.type="cloud_run_job" AND resource.labels.job_name="weather-pipeline"' --limit 20 --freshness=1d
+```
+
+For manual runs, check the repository's **Actions** tab.
 
 ## Project structure
 
 ```
 weather-data-engineering/
 ├── .github/workflows/
-│   └── weather_pipeline.yml            # Scheduled cloud pipeline (GitHub Actions)
+│   └── weather_pipeline.yml            # Manual cloud run (workflow_dispatch only)
 ├── airflow/dags/
 │   └── weather_ingestion_pipeline.py   # Ingestion DAG (local Airflow)
 ├── dbt/weather_dbt/
@@ -179,48 +197,54 @@ weather-data-engineering/
 │   └── models/marts/                   # dim, fact and aggregate models + tests
 ├── src/
 │   ├── ingestion/                      # API fetcher and BigQuery loader
-│   ├── validation/                     # WeatherQualityChecker
+│   ├── validation/                     # WeatherQualityChecker (4 checks incl. schedule gap)
 │   ├── dashboard/                      # Streamlit app
-│   └── pipeline_runner.py              # Standalone ELT runner for GitHub Actions
+│   └── pipeline_runner.py              # Standalone ELT runner (Cloud Run Job / GitHub Actions)
+├── infra/
+│   ├── setup_gcp_scheduler.sh          # Provisions Cloud Run Job + Cloud Scheduler (idempotent)
+│   └── cloudbuild.pipeline.yaml        # Cloud Build config for the pipeline image
 ├── docs/images/                        # Screenshots used in this README
 ├── docker-compose.yml
 ├── Dockerfile                          # Airflow image with dbt installed
+├── Dockerfile.pipeline                 # Slim runtime image for the Cloud Run Job
 ├── .env.example
 ├── requirements.txt
+├── requirements-pipeline.txt           # Runtime deps for the Cloud Run Job image
 └── requirements-dashboard.txt          # Dashboard-only deps (Streamlit, Plotly, ...)
 ```
 
 ## Design decisions and trade-offs
 
-- **Append to raw, deduplicate in dbt.** The loader uses a BigQuery load job (`load_table_from_json` with `WRITE_APPEND`) and never updates rows. Duplicates are removed in the staging layer. The raw table is a full history, but the loader itself is not idempotent. Re-running a failed task can add duplicate raw rows, which dbt then removes. No duplicates have occurred so far (175 raw rows, 175 unique observations), so this mechanism is covered by dbt's `unique` test but not yet exercised by real duplicates. The loader originally used streaming inserts (`insert_rows_json`), but those land in a buffer that is not immediately visible, so dbt could rebuild the marts before the new rows were queryable; a load job makes the data available synchronously.
+- **Append to raw, deduplicate in dbt.** The loader uses a BigQuery load job (`load_table_from_json` with `WRITE_APPEND`) and never updates rows. Duplicates are removed in the staging layer. The raw table is a full history, but the loader itself is not idempotent. Re-running a failed task can add duplicate raw rows, which dbt then removes. No duplicates have occurred so far (425 raw rows, 425 unique observations), so this mechanism is covered by dbt's `unique` test but not yet exercised by real duplicates. The loader originally used streaming inserts (`insert_rows_json`), but those land in a buffer that is not immediately visible, so dbt could rebuild the marts before the new rows were queryable; a load job makes the data available synchronously.
 - **Partitioning and clustering.** The raw table is partitioned by day, and the fact table is partitioned by date and clustered by city and weather type, to limit the data scanned by dashboard queries.
-- **Quality gate after dbt.** The audit reads the marts, so it checks what the dashboard actually shows, and a stale or incomplete load stops the pipeline.
+- **Quality gate after dbt.** The audit reads the marts, so it checks what the dashboard actually shows, and a stale or incomplete load stops the pipeline. The `schedule_gap` check makes a missed 6-hour slot visible too, which the freshness check alone could not do.
 - **Freshness measured in seconds.** `TIMESTAMP_DIFF` in minutes rounds a just-loaded observation down to 0, and `0 or 9999` in Python then falls back to "no data"; measuring in seconds avoids that false alarm.
-- **Scheduling is best-effort on GitHub Actions.** GitHub runs `schedule` triggers on a shared queue, so runs can be delayed 5–30 minutes or occasionally dropped, especially at the top of the hour. The cron is offset to minute 19 (`19 */6 * * *`) to avoid the busiest slots. Guaranteed timing would need a dedicated scheduler (Cloud Scheduler + Cloud Run, or an external cron calling `workflow_dispatch`); for a portfolio project the occasional miss is acceptable.
+- **Guaranteed trigger on Cloud Scheduler, compute on Cloud Run Jobs.** GitHub Actions `schedule` triggers share a queue and proved unreliable (see [Known failures](#known-failures)), so the trigger moved to a dedicated scheduler and the runner to a container. The job uses the runtime service account through ADC (`DBT_TARGET=cloud` in `profiles.yml`), so no long-lived key is stored in Secret Manager, only the OpenWeatherMap API key. Scheduler retries are disabled because the loader is not idempotent yet; the job itself allows one task retry and a 15-minute timeout.
+- **Cost stays inside the free tier.** With 1 vCPU, 512 MiB, ~2 minutes per run and 4 runs a day, the job uses roughly 14,400 vCPU-seconds and 7,200 GiB-seconds per month against monthly free tiers of 240,000 vCPU-seconds and 450,000 GiB-seconds. Cloud Scheduler (1 job, 3 free), Secret Manager and Cloud Build are also within their free tiers; even without the free tier, the Cloud Run usage at this size is under $0.30/month. Keep an eye on runaway retries and set a billing budget alert as described in [docs/SETUP.md](docs/SETUP.md#scheduler-in-cloud-run--cloud-scheduler).
 - **6-hour schedule.** Weather changes slowly, and 6 hours keeps API calls and BigQuery usage small.
 
 ## Known failures
 
 Two of 16 early runs failed (4 and 5 Nov 2026, the 18:00 WIB slot). In both cases `fetch_weather` failed on all three attempts with connection errors for every city within milliseconds. The cause was that the local machine was offline: the pipeline ran on a laptop that uses a mobile hotspot, which was switched off at that time of day. No data was loaded for those slots, and the downstream tasks were marked `upstream_failed`. The current-weather endpoint cannot be backfilled, so those slots remain gaps in the data.
 
-Since 21 November 2026 the pipeline also runs on GitHub Actions, which is not tied to the local machine, so the laptop-offline gaps no longer happen. GitHub Actions brings a different, smaller gap instead: scheduled runs are best-effort, so a run is sometimes delayed or dropped (observed: a 00:00 UTC run skipped, and an 18:00 UTC run started 47 minutes late). The cron was moved to minute 19 to reduce this, but occasional misses remain.
+Since 21 November 2026 the pipeline also ran on GitHub Actions, which is not tied to the laptop, so the laptop-offline gaps stopped. But GitHub Actions `schedule` triggers are best-effort, and the misses were much larger than "occasional": between 21 Nov and 20 Dec 2026 only **51 of ~115 scheduled slots ran (~44%)**, an average of 1.76 runs per day instead of 4. The median gap between runs was 12.3 hours, with gaps of 17–29 hours (for example 30 Nov–4 Dec and 14–15 Dec); some days had only one load (5 rows). Offsetting the cron to minute 19 did not fix it. Since the freshness audit runs right after a successful load, it never flagged these misses — which is why the `schedule_gap` check was added together with the move to Cloud Scheduler.
 
 ## Limitations
 
 - Missed slots cannot be backfilled, because the API returns only current conditions
-- GitHub Actions scheduled runs are best-effort: observed delays up to ~47 minutes and occasional dropped runs, especially at the top of the hour
-- Single data source (OpenWeatherMap) and five cities, so the data volume is small (5 rows per run; about 8 rows per day observed, 175 rows in 21 days, because 20 per day is only the nominal 4 runs x 5 cities)
-- The loader is not idempotent: a retried run can append duplicate raw rows, which dbt then deduplicates
-- `validate_data` runs only in the Airflow DAG, not in the GitHub Actions run
+- Single data source (OpenWeatherMap) and five cities, so the data volume is small (5 rows per run; 20 rows per day when all four slots run)
+- The loader is not idempotent: a retried run can append duplicate raw rows, which dbt then deduplicates. For the same reason, Cloud Scheduler retries are set to 0 and the Cloud Run Job allows only one task retry
+- `validate_data` runs only in the Airflow DAG, not in the Cloud Run Job or GitHub Actions
 - No unit tests for the Python code yet (the dbt tests are the automated checks)
 - Great Expectations is not used; quality checks are custom
-- Authentication differs by runner: GitHub Actions uses a long-lived service-account key stored in repository secrets (`GCP_SA_KEY`). Workload Identity Federation would avoid the stored key and is not set up for this repo
-- No alerting; failures are visible only in the Airflow UI or the GitHub Actions run log
+- Authentication differs by runner: the Cloud Run Job uses its runtime service account (no key file), Airflow locally uses a mounted key file, and manual GitHub Actions runs use a long-lived service-account key stored in repository secrets (`GCP_SA_KEY`)
+- The first audit after the cutover can still see pre-cutover gaps in its trailing 24-hour window and record `schedule_gap` as WARN/FAIL; this clears after 24 hours
+- No alerting; failures are visible only in the Cloud Run execution logs, Airflow UI or the GitHub Actions run log
 
 ## Roadmap
 
-- [x] Run the pipeline on an always-on host so the schedule has no gaps — done via GitHub Actions (21 Nov 2026)
-- [ ] Move scheduling to a guaranteed trigger (Cloud Scheduler + Cloud Run, or an external cron calling `workflow_dispatch`) to eliminate dropped runs
+- [x] Run the pipeline outside the laptop — done via GitHub Actions (21 Nov 2026), then replaced because its schedule dropped ~56% of slots
+- [x] Move scheduling to a guaranteed trigger — done via Cloud Scheduler → Cloud Run Job (20 Dec 2026), plus a `schedule_gap` audit check
 - [ ] Make the load fully idempotent (`MERGE` on `observation_id`; the loader now uses a load job but still appends)
 - [ ] Unit tests for the fetcher, loader and quality checker (pytest), run in GitHub Actions
 - [ ] Log the underlying exception for connection errors in the fetcher
