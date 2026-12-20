@@ -7,13 +7,10 @@ import { MapContainer, Marker, Popup, TileLayer } from "react-leaflet";
 import { tempColor } from "@/lib/format";
 import type { CityObservation } from "@/lib/types";
 
-const TILES = {
-  light: "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png",
-  dark: "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
-};
+const TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 
 const ATTRIBUTION =
-  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>';
+  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 
 function markerIcon(city: CityObservation, selected: boolean) {
   const color = tempColor(city.temperature);
@@ -44,15 +41,9 @@ export default function WeatherMap({
       minZoom={4}
       maxZoom={10}
       scrollWheelZoom={false}
-      className="h-full w-full"
+      className={`weather-map h-full w-full${theme === "dark" ? " map-dark" : ""}`}
     >
-      <TileLayer
-        key={theme}
-        url={TILES[theme]}
-        attribution={ATTRIBUTION}
-        subdomains="abcd"
-        maxZoom={19}
-      />
+      <TileLayer url={TILE_URL} attribution={ATTRIBUTION} maxZoom={19} />
       {cities.map((city) => (
         <Marker
           key={city.city_name}

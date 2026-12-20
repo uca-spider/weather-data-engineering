@@ -116,6 +116,11 @@
   font-family: var(--font-sans), system-ui, sans-serif;
 }
 
+/* OSM tiles are light-only; invert them in dark mode without touching markers. */
+.weather-map.map-dark .leaflet-tile-pane {
+  filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.9);
+}
+
 .leaflet-control-attribution {
   background: hsl(var(--card) / 0.8) !important;
   color: hsl(var(--muted-foreground)) !important;
