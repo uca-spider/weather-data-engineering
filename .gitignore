@@ -227,4 +227,8 @@ yarn.lock
 !web/package-lock.json
 !web/tsconfig.json
 
+# Next.js source directory must not be caught by the Python `lib/` ignore rule
+!web/lib/
+!web/lib/**
+
 dbt/**/.user.yml
