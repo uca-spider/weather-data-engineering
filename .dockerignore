@@ -12,6 +12,8 @@ venv/
 airflow/
 docs/
 tests/
+api/
+web/
 docker-compose.yml
 docker-build.log
 requirements*.txt
