@@ -1,0 +1,197 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 210 40% 98%;
+    --foreground: 222 47% 11%;
+    --card: 0 0% 100%;
+    --card-foreground: 222 47% 11%;
+    --muted: 210 40% 96%;
+    --muted-foreground: 215 16% 47%;
+    --border: 214 32% 91%;
+    --input: 214 32% 88%;
+    --ring: 173 80% 36%;
+    --primary: 173 80% 34%;
+    --primary-foreground: 0 0% 100%;
+    --accent: 173 80% 95%;
+    --accent-foreground: 173 80% 24%;
+    --success: 142 71% 33%;
+    --warning: 32 95% 42%;
+    --danger: 0 72% 48%;
+  }
+
+  .dark {
+    --background: 222 47% 7%;
+    --foreground: 210 40% 96%;
+    --card: 222 40% 10%;
+    --card-foreground: 210 40% 96%;
+    --muted: 217 33% 16%;
+    --muted-foreground: 215 20% 65%;
+    --border: 217 33% 18%;
+    --input: 217 33% 22%;
+    --ring: 172 66% 50%;
+    --primary: 172 66% 50%;
+    --primary-foreground: 222 47% 11%;
+    --accent: 217 33% 16%;
+    --accent-foreground: 172 66% 72%;
+    --success: 142 69% 58%;
+    --warning: 38 92% 55%;
+    --danger: 0 91% 71%;
+  }
+
+  * {
+    border-color: hsl(var(--border));
+  }
+
+  html {
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    background-color: hsl(var(--background));
+    color: hsl(var(--foreground));
+  }
+
+  ::selection {
+    background-color: hsl(var(--primary) / 0.2);
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-2xl border bg-card text-card-foreground shadow-card;
+  }
+
+  .card-pad {
+    @apply p-5 sm:p-6;
+  }
+
+  .label-caps {
+    @apply text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground;
+  }
+
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50;
+  }
+
+  .btn-active {
+    @apply border-primary/40 bg-accent text-accent-foreground hover:bg-accent;
+  }
+
+  .pill {
+    @apply inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold;
+  }
+
+  .table-wrap {
+    @apply overflow-x-auto rounded-xl border;
+  }
+
+  .data-table {
+    @apply w-full text-left text-sm;
+  }
+
+  .data-table thead th {
+    @apply whitespace-nowrap border-b bg-muted/60 px-4 py-2.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground;
+  }
+
+  .data-table tbody td {
+    @apply border-b px-4 py-2.5 align-middle text-sm last:border-b-0;
+  }
+
+  .data-table tbody tr:last-child td {
+    @apply border-b-0;
+  }
+
+  .data-table tbody tr:hover {
+    @apply bg-muted/40;
+  }
+}
+
+/* Leaflet tweaks: match the app theme and keep controls compact. */
+.leaflet-container {
+  background: hsl(var(--muted));
+  font-family: var(--font-sans), system-ui, sans-serif;
+}
+
+.leaflet-control-attribution {
+  background: hsl(var(--card) / 0.8) !important;
+  color: hsl(var(--muted-foreground)) !important;
+  font-size: 10px !important;
+  border-top-left-radius: 8px;
+}
+
+.leaflet-control-attribution a {
+  color: hsl(var(--primary)) !important;
+}
+
+.leaflet-bar a {
+  background-color: hsl(var(--card)) !important;
+  color: hsl(var(--foreground)) !important;
+  border-color: hsl(var(--border)) !important;
+}
+
+.leaflet-popup-content-wrapper,
+.leaflet-popup-tip {
+  background: hsl(var(--card)) !important;
+  color: hsl(var(--foreground)) !important;
+  border-radius: 12px !important;
+  box-shadow: 0 12px 32px -12px rgba(15, 23, 42, 0.35) !important;
+}
+
+.weather-marker {
+  background: transparent;
+  border: 0;
+}
+
+.weather-marker-inner {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transform: translate(-50%, -50%);
+  padding: 3px 7px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  color: #fff;
+  border: 2px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.28);
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+
+.weather-marker-inner.selected {
+  transform: translate(-50%, -50%) scale(1.16);
+  box-shadow: 0 0 0 4px hsl(var(--primary) / 0.35), 0 8px 18px rgba(15, 23, 42, 0.35);
+}
+
+/* Recharts tooltip inherits app tokens via CSS variables. */
+.recharts-default-tooltip {
+  border-radius: 12px !important;
+  border: 1px solid hsl(var(--border)) !important;
+  background-color: hsl(var(--card)) !important;
+  color: hsl(var(--foreground)) !important;
+  box-shadow: 0 12px 32px -16px rgba(15, 23, 42, 0.4) !important;
+}
+
+.recharts-tooltip-item {
+  color: hsl(var(--foreground)) !important;
+}
+
+.recharts-tooltip-label {
+  color: hsl(var(--muted-foreground)) !important;
+  font-weight: 600 !important;
+}
+
+/* Thin scrollbars for heatmap / tables. */
+.thin-scroll::-webkit-scrollbar {
+  height: 8px;
+  width: 8px;
+}
+.thin-scroll::-webkit-scrollbar-thumb {
+  background: hsl(var(--border));
+  border-radius: 9999px;
+}
