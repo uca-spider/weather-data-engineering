@@ -8,6 +8,7 @@ Complete step-by-step instructions to set up the Weather Data Engineering Pipeli
 - [API Keys](#api-keys)
 - [Local Environment](#local-environment)
 - [Docker Setup](#docker-setup)
+- [Serving Layer (Go API + Next.js)](#serving-layer-go-api--nextjs-dashboard)
 - [Verification](#verification)
 - [Troubleshooting](#troubleshooting)
 
@@ -26,10 +27,17 @@ Complete step-by-step instructions to set up the Weather Data Engineering Pipeli
 - **Git**
   - Check: `git --version`
   - Download: [git-scm.com](https://git-scm.com/)
+- **Go 1.26+** (for the serving API; the Go toolchain can also auto-download it)
+  - Check: `go version`
+- **Node.js 20+ and npm** (for the Next.js dashboard)
+  - Check: `node --version`
+- **Vercel CLI** (optional, for manual dashboard deploys)
+  - `npm install -g vercel@latest`
 
 ### Accounts Needed
 - Google Cloud Platform (Free tier)
 - OpenWeatherMap (Free API key)
+- Vercel (Hobby/free tier) — for the dashboard
 
 ---
 
@@ -481,6 +489,21 @@ would cost roughly $0.27/month at this size.
   budget**, scope to this project, amount e.g. `$5`, alerts at 50% and 100% of
   actual spend). Cloud Run free-tier usage is not charged, so the alert is only a
   safety net against runaway usage
+- Artifact Registry stores the pipeline and API images in the shared
+  `weather-pipeline` repository, against a 0.5 GB free tier. The policy in
+  `infra/artifact-cleanup-policy.json` deletes untagged images older than 7 days,
+  so old builds do not accumulate. Preview it with `--dry-run`, then apply:
+
+  ```bash
+  gcloud artifacts repositories set-cleanup-policies weather-pipeline \
+    --location asia-southeast2 \
+    --policy infra/artifact-cleanup-policy.json --dry-run
+  gcloud artifacts repositories set-cleanup-policies weather-pipeline \
+    --location asia-southeast2 \
+    --policy infra/artifact-cleanup-policy.json --no-dry-run
+  ```
+
+  Only the two `:latest` images are kept between deploys (~197 MB total).
 
 ### Verify
 
@@ -528,6 +551,196 @@ gcloud iam service-accounts delete weather-scheduler-sa@PROJECT_ID.iam.gservicea
 
 ---
 
+## Serving layer: Go API + Next.js dashboard
+
+The serving layer is public and read-only:
+
+```
+Next.js dashboard (Vercel, project weather-web, root web/)
+        |
+        v  HTTPS JSON (server-side fetch, revalidate 300s)
+Go API (Cloud Run service weather-api, scale-to-zero, 5-min in-memory cache)
+        |
+        v  ADC as weather-serving-sa (jobUser + dataset READER on weather_data_marts)
+BigQuery marts
+```
+
+### Prerequisites
+
+- `gcloud` CLI installed and authenticated (`gcloud auth login`) with permissions
+  to manage Cloud Run, Artifact Registry, Cloud Build and IAM (the same
+  requirements as the scheduler setup script)
+- `curl` and `node` on `PATH` (the setup script uses them to patch dataset-level
+  IAM, because `bq add-iam-policy-binding -d` is allowlist-only)
+- A Vercel account of your own and Vercel CLI 48+ for manual deploys. Recent CLI
+  versions use the OAuth 2.0 device flow: `vercel login` prints a URL and a code
+  to approve in the browser, then verify with `vercel whoami`.
+
+### Provision the API
+
+```bash
+# from the repository root
+bash infra/setup_gcp_serving.sh
+```
+
+The script is idempotent. It creates or updates:
+
+| Resource | Default name | Notes |
+|----------|--------------|-------|
+| Artifact Registry repo | `weather-pipeline` (region `asia-southeast2`) | Reused from the pipeline setup if present |
+| API image | `asia-southeast2-docker.pkg.dev/PROJECT_ID/weather-pipeline/weather-api:latest` | Built from `api/Dockerfile` via `infra/cloudbuild.api.yaml` |
+| Serving service account | `weather-serving-sa` | `roles/bigquery.jobUser` on the project; `READER` (`roles/bigquery.dataViewer`) on the `weather_data_marts` dataset only |
+| Cloud Run service | `weather-api` | 1 vCPU, 256 MiB, concurrency 80, timeout 30s, min 0 / max 2 instances, public (`--allow-unauthenticated`) |
+
+Environment overrides: `GCP_PROJECT_ID`, `GCP_REGION`, `GCP_MARTS_DATASET`,
+`SERVICE_NAME`, `SERVICE_ACCOUNT_NAME`, `REPOSITORY`, `ALLOWED_ORIGINS`
+(default `http://localhost:3000,https://*.vercel.app`), `ALLOWED_CITIES`
+(default `Jakarta,Surabaya,Bandung,Medan,Makassar`), `CACHE_TTL_SECONDS`
+(default `300`), `RATE_LIMIT_RPM` (default `60` per client IP per instance,
+`0` disables) and `RATE_LIMIT_BURST` (default `20`). The script prints the Cloud
+Run URL and smoke tests `/health` and `/api/v1/overview`.
+
+To allow a custom dashboard domain, add it to `ALLOWED_ORIGINS` (comma-separated)
+and re-run the script.
+
+### Security
+
+The API serves public, read-only weather data without authentication, so the
+goal is to keep it cheap and hard to abuse:
+
+- **Per-IP rate limiting.** In-memory token bucket, default 60 requests/minute
+  with a burst of 20, returning `429` with `Retry-After`. The limiter is per
+  Cloud Run instance (max 2 instances), so the effective ceiling is at most
+  about 2x that value; `X-Forwarded-For` uses the rightmost entry appended by
+  Cloud Run, so clients cannot spoof a fresh IP per request. Rejected requests
+  are logged with the client IP.
+- **Bounded work per request.** `cities` is validated against `ALLOWED_CITIES`
+  (unknown or malformed values return `400`), deduplicated, canonicalized and
+  sorted, so equivalent requests share a cache key and random parameters cannot
+  trigger arbitrary BigQuery jobs. `days` is clamped to 1-365, `limit` to
+  1-1000, request URIs longer than 2048 bytes get `414`, and the in-memory cache
+  is capped at 256 entries.
+- **Least privilege.** The service account has `roles/bigquery.jobUser` plus
+  `READER` on `weather_data_marts` only; all queries are parameterized and
+  table names come from configuration. The pipeline job can only be invoked by
+  `weather-scheduler-sa`.
+- **Defensive headers and limits.** `X-Content-Type-Options: nosniff`,
+  `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`,
+  `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`,
+  `Strict-Transport-Security`, 16 KiB max request headers, 10 s read timeout,
+  30 s write timeout, 30 s Cloud Run request timeout and `--max-instances 2`
+  cap compute. CORS restricts browser origins, but is not an access control:
+  the API is public by design.
+- **Injection safety.** All BigQuery values are query parameters; the only
+  interpolation is fixed table identifiers from config.
+
+### Run locally
+
+API (reads BigQuery via Application Default Credentials):
+
+```bash
+cd api
+GOOGLE_APPLICATION_CREDENTIALS=../credentials/gcp-credentials.json go run ./cmd/server
+# GET http://localhost:8080/health
+```
+
+Dashboard:
+
+```bash
+cd web
+cp .env.example .env.local   # API_URL and NEXT_PUBLIC_API_URL = http://localhost:8080
+npm install
+npm run dev
+# http://localhost:3000
+```
+
+### Deploy the dashboard (Vercel)
+
+The Vercel project is `weather-web`, connected to this GitHub repository with
+**Root Directory** set to `web/` and Production Branch `main`. Pushes to `main`
+auto-deploy.
+
+1. Set environment variables for Production, Preview and Development:
+
+   ```bash
+   vercel env add API_URL production --value "https://<your-cloud-run-url>" --yes --no-sensitive --force
+   vercel env add NEXT_PUBLIC_API_URL production --value "https://<your-cloud-run-url>" --yes --no-sensitive --force
+   ```
+
+   Repeat for `preview` and `development` if needed.
+
+2. Deploy manually from the repository root (not from `web/`, because Vercel
+   applies the project Root Directory to the uploaded repository):
+
+   ```bash
+   vercel whoami   # must show your own account
+   vercel deploy --prod --yes --project weather-web
+   ```
+
+3. If the project Root Directory is wrong, fix it with:
+
+   ```bash
+   vercel project update weather-web --root-directory web
+   ```
+
+### Verify
+
+```bash
+API_URL=$(gcloud run services describe weather-api --region asia-southeast2 --format 'value(status.url)')
+curl -fsS "$API_URL/health"
+curl -fsS "$API_URL/api/v1/overview"
+curl -sS -D - -o /dev/null -H "Origin: https://weather-web-vert-ten.vercel.app" "$API_URL/api/v1/overview" | grep -i access-control-allow-origin
+```
+
+Then open the dashboard pages `/`, `/trends`, `/quality` and `/pipeline` and
+check that data loads in both light and dark themes.
+
+Security smoke checks:
+
+```bash
+# Validation: unknown city returns 400
+curl -sS -o /dev/null -w '%{http_code}\n' "$API_URL/api/v1/trends?cities=Atlantis"
+
+# Security headers are present
+curl -sS -D - -o /dev/null "$API_URL/health" | grep -iE 'x-content-type-options|x-frame-options|content-security-policy'
+
+# Burst above 20 requests quickly returns 429 with Retry-After
+for i in $(seq 1 30); do
+  curl -sS -o /dev/null -w '%{http_code}\n' "$API_URL/health"
+done | sort | uniq -c
+```
+
+The 429s clear within a few seconds as tokens refill (one per second at the
+default rate). If you need stronger edge protection later (distributed rate
+limiting, bot rules, IP allow/deny), put Cloud Armor or an API gateway in front
+of Cloud Run; for a portfolio project the in-app limiter plus `--max-instances 2`
+is enough.
+
+### Cleanup
+
+```bash
+gcloud run services delete weather-api --region asia-southeast2
+gcloud iam service-accounts delete weather-serving-sa@PROJECT_ID.iam.gserviceaccount.com
+```
+
+Delete the Vercel project from the dashboard or with
+`vercel project delete weather-web`. Keep the Artifact Registry repository if
+the pipeline still uses it.
+
+### Troubleshooting
+
+- **`/healthz` returns 404 on Cloud Run**: Cloud Run intercepts `/healthz` at its
+  frontend; use `/health`.
+- **CORS header missing**: add the exact frontend origin to `ALLOWED_ORIGINS` and
+  re-run `infra/setup_gcp_serving.sh`.
+- **Vercel deploy fails with `Root Directory "web" does not exist`**: deploy from
+  the repository root with `--project weather-web`, or update the project root
+  with `vercel project update weather-web --root-directory web`.
+- **API returns 500**: check `gcloud run services logs read weather-api --region asia-southeast2 --limit 50`
+  and confirm `weather-serving-sa` has `READER` access on `weather_data_marts`.
+
+---
+
 ## Manual run in GitHub Actions
 
 `.github/workflows/weather_pipeline.yml` no longer has a `schedule` trigger; it
@@ -547,7 +760,7 @@ After successful setup:
 3. ✅ Trigger manual run to test
 4. ✅ Check BigQuery tables are created
 5. ✅ Run dbt transformations
-6. ✅ Launch Streamlit dashboard
+6. ✅ Open the live dashboard: [weather-web-vert-ten.vercel.app](https://weather-web-vert-ten.vercel.app)
 
 See [README.md](../README.md) for usage instructions.
 

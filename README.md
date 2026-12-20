@@ -6,11 +6,15 @@
 [![dbt-bigquery](https://img.shields.io/badge/dbt--bigquery-1.7-orange.svg)](https://www.getdbt.com/)
 [![Airflow](https://img.shields.io/badge/Airflow-2.8-017CEE.svg)](https://airflow.apache.org/)
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED.svg)](https://www.docker.com/)
-[![Streamlit](https://img.shields.io/badge/Streamlit-dashboard-FF4B4B.svg)](https://streamlit.io/)
+[![Go 1.26](https://img.shields.io/badge/Go-1.26-00ADD8.svg?logo=go&logoColor=white)](https://go.dev/)
+[![Next.js](https://img.shields.io/badge/Next.js-15-black.svg?logo=nextdotjs)](https://nextjs.org/)
+[![Vercel](https://img.shields.io/badge/Vercel-deployed-000000.svg?logo=vercel)](https://vercel.com/)
 
-A batch ELT pipeline that collects current weather for five Indonesian cities every 6 hours, loads it into **BigQuery**, models it with **dbt**, and checks its health with an automated **data quality audit**. In the cloud it runs as a **Cloud Run Job** triggered by **Cloud Scheduler** on a guaranteed 6-hour schedule; the same ELT steps can be run locally with **Apache Airflow** (Docker Compose) or manually from **GitHub Actions**. A **Streamlit** dashboard reads the results.
+A batch ELT pipeline that collects current weather for five Indonesian cities every 6 hours, loads it into **BigQuery**, models it with **dbt**, and checks its health with an automated **data quality audit**. In the cloud it runs as a **Cloud Run Job** triggered by **Cloud Scheduler** on a guaranteed 6-hour schedule; the same ELT steps can be run locally with **Apache Airflow** (Docker Compose) or manually from **GitHub Actions**. A **Go API on Cloud Run** serves the marts and a **Next.js dashboard on Vercel** visualizes them.
 
-**Status:** runs end to end in the cloud on **Cloud Scheduler → Cloud Run Job** (live since 20 December 2026, provisioned with `infra/setup_gcp_scheduler.sh`), locally with Docker Compose (Airflow), and manually via GitHub Actions. It has been collecting data since 2 November 2026. The schedule moved from GitHub Actions, whose `schedule` trigger turned out to be best-effort and ran only about 44% of the slots, to Cloud Scheduler on 20 December 2026 (see [Known failures](#known-failures)). A Cloud Scheduler-triggered run was verified end to end on 20 December 2026 (24/24 dbt tests, 4 audit checks logged). It is a portfolio project, not a hosted service.
+**Live dashboard:** [weather-web-vert-ten.vercel.app](https://weather-web-vert-ten.vercel.app) · **API:** [weather-api-t7zjya52lq-et.a.run.app](https://weather-api-t7zjya52lq-et.a.run.app/api/v1/overview)
+
+**Status:** runs end to end in the cloud on **Cloud Scheduler → Cloud Run Job → BigQuery → dbt → Go API → Next.js** (pipeline live since 20 December 2026, provisioned with `infra/setup_gcp_scheduler.sh`; serving layer live since 20 December 2026, provisioned with `infra/setup_gcp_serving.sh`), locally with Docker Compose (Airflow), and manually via GitHub Actions. It has been collecting data since 2 November 2026. The schedule moved from GitHub Actions, whose `schedule` trigger turned out to be best-effort and ran only about 44% of the slots, to Cloud Scheduler on 20 December 2026 (see [Known failures](#known-failures)). A Cloud Scheduler-triggered run was verified end to end on 20 December 2026 (24/24 dbt tests, 4 audit checks logged). It is a portfolio project, not a hosted service.
 
 ## Results so far
 
@@ -22,10 +26,10 @@ A batch ELT pipeline that collects current weather for five Indonesian cities ev
 | Duplicate rows removed by dbt so far | 0 (425 raw rows, 425 unique observations) |
 | dbt tests | 24 passing |
 | Latest data quality score | 87.5 / 100 (20 Dec 2026, first Cloud Scheduler runs: 3 checks PASS, `schedule_gap` WARN 9.02 h from pre-cutover gaps, expected to clear within 24 h) |
+| Serving layer | Go API on Cloud Run (`weather-api`, scale-to-zero, 5-minute cache) + Next.js dashboard on Vercel ([live](https://weather-web-vert-ten.vercel.app)) |
 
 ![Airflow DAG graph](docs/images/airflow-dag.png)
 ![dbt lineage](docs/images/dbt-lineage.png)
-![Dashboard](docs/images/dashboard.png)
 
 ## Architecture
 
@@ -54,7 +58,10 @@ BigQuery
                          agg_daily_weather, data_quality_audit_log
         |
         v
-Streamlit dashboard (current conditions, historical trends, data quality)
+Go API (Cloud Run service, weather-api, read-only, 5-minute in-memory cache)
+        |
+        v
+Next.js dashboard (Vercel) — Overview, Trends, Data Quality, Pipeline
 ```
 
 ## Tech stack
@@ -65,7 +72,8 @@ Streamlit dashboard (current conditions, historical trends, data quality)
 - Google BigQuery (region `asia-southeast2`)
 - dbt Core with `dbt-bigquery` 1.7.4
 - Python, `requests`, `google-cloud-bigquery`
-- Streamlit and Plotly for the dashboard
+- Go 1.26 (`net/http`, `cloud.google.com/go/bigquery`) for the serving API on Cloud Run
+- Next.js 15 (App Router), TypeScript, Tailwind CSS, Recharts, Leaflet for the dashboard on Vercel
 - Docker and Docker Compose
 
 ## Data model
@@ -155,14 +163,47 @@ The script is idempotent. It enables the APIs, creates the Artifact Registry rep
 
 `.github/workflows/weather_pipeline.yml` no longer has a `schedule` trigger; it stays as a manual/emergency runner. Set the repository secrets `OPENWEATHER_API_KEY`, `GCP_PROJECT_ID` and `GCP_SA_KEY` (full service account JSON), then trigger it from the **Actions** tab with **Run workflow**. It uses the same `src/pipeline_runner.py`, with the service-account key file.
 
-### Dashboard
+### Serving layer (Go API + Next.js dashboard)
+
+The dashboard is live at [weather-web-vert-ten.vercel.app](https://weather-web-vert-ten.vercel.app) and reads the JSON API at [weather-api-t7zjya52lq-et.a.run.app](https://weather-api-t7zjya52lq-et.a.run.app). It has four pages: **Overview** (KPI cards, Indonesia map, city explorer), **Trends** (daily temperature/humidity/wind, weather distribution, heatmap), **Data Quality** (latest four checks, score history, audit log) and **Pipeline** (schedule, architecture, stack). Light and dark themes are both supported.
+
+API endpoints:
+
+| Endpoint | Returns |
+|---|---|
+| `GET /health` | Liveness probe |
+| `GET /api/v1/overview` | KPI summary (avg temperature, hottest city, humidity, latest quality score/status, latest checks, schedule) |
+| `GET /api/v1/cities/current` | Latest observation per city with coordinates and conditions |
+| `GET /api/v1/trends?days=30&cities=Jakarta` | Daily aggregates from `agg_daily_weather` |
+| `GET /api/v1/quality/latest` | Four checks from the latest audit run, score and status |
+| `GET /api/v1/quality/history?limit=60` | Score and status per audit run |
+| `GET /api/v1/quality/logs?status=WARN&limit=100` | Audit log entries, optionally filtered by status |
+
+Run the API locally (it reads BigQuery via Application Default Credentials):
 
 ```bash
-pip install -r requirements-dashboard.txt
-streamlit run src/dashboard/app.py
+cd api
+GOOGLE_APPLICATION_CREDENTIALS=../credentials/gcp-credentials.json go run ./cmd/server
+# http://localhost:8080/health
 ```
 
-The dashboard has three tabs: **Current Conditions** (map and city details), **Historical Trends** (daily aggregates), and **Data Quality** (audit log).
+Run the dashboard locally against that API:
+
+```bash
+cd web
+cp .env.example .env.local   # API_URL and NEXT_PUBLIC_API_URL = http://localhost:8080
+npm install
+npm run dev
+# http://localhost:3000
+```
+
+Deploy the API to Cloud Run (idempotent; builds `api/Dockerfile` with Cloud Build, creates `weather-serving-sa`, deploys `weather-api` with scale-to-zero, per-IP rate limiting and CORS for `*.vercel.app`):
+
+```bash
+bash infra/setup_gcp_serving.sh
+```
+
+The dashboard is a Vercel project named `weather-web` with **Root Directory** `web/`, connected to this repository (pushes to `main` auto-deploy). Production environment variables: `API_URL` and `NEXT_PUBLIC_API_URL`, both set to the Cloud Run URL printed by the setup script. To deploy manually: `vercel deploy --prod --yes --project weather-web` from the repository root. See [docs/SETUP.md](docs/SETUP.md#serving-layer-go-api--nextjs-dashboard) for details.
 
 > Never commit `.env` or anything in `credentials/`. Both are listed in `.gitignore`.
 
@@ -195,32 +236,42 @@ weather-data-engineering/
 ├── dbt/weather_dbt/
 │   ├── models/staging/                 # stg_weather_cleaned + sources and tests
 │   └── models/marts/                   # dim, fact and aggregate models + tests
+├── api/
+│   ├── cmd/server/                     # Go API entrypoint
+│   ├── internal/                       # config, BigQuery queries, handlers, middleware, cache
+│   ├── Dockerfile                      # Multi-stage build → distroless nonroot
+│   └── go.mod
+├── web/
+│   ├── app/                            # Next.js App Router pages (overview, trends, quality, pipeline)
+│   ├── components/                     # KPI cards, map, charts, tables, theme toggle
+│   └── lib/                            # API client, types, formatting helpers
 ├── src/
 │   ├── ingestion/                      # API fetcher and BigQuery loader
 │   ├── validation/                     # WeatherQualityChecker (4 checks incl. schedule gap)
-│   ├── dashboard/                      # Streamlit app
 │   └── pipeline_runner.py              # Standalone ELT runner (Cloud Run Job / GitHub Actions)
 ├── infra/
 │   ├── setup_gcp_scheduler.sh          # Provisions Cloud Run Job + Cloud Scheduler (idempotent)
-│   └── cloudbuild.pipeline.yaml        # Cloud Build config for the pipeline image
+│   ├── cloudbuild.pipeline.yaml        # Cloud Build config for the pipeline image
+│   ├── setup_gcp_serving.sh            # Provisions Cloud Run service weather-api (idempotent)
+│   └── cloudbuild.api.yaml             # Cloud Build config for the API image
 ├── docs/images/                        # Screenshots used in this README
 ├── docker-compose.yml
 ├── Dockerfile                          # Airflow image with dbt installed
 ├── Dockerfile.pipeline                 # Slim runtime image for the Cloud Run Job
 ├── .env.example
 ├── requirements.txt
-├── requirements-pipeline.txt           # Runtime deps for the Cloud Run Job image
-└── requirements-dashboard.txt          # Dashboard-only deps (Streamlit, Plotly, ...)
+└── requirements-pipeline.txt           # Runtime deps for the Cloud Run Job image
 ```
 
 ## Design decisions and trade-offs
 
 - **Append to raw, deduplicate in dbt.** The loader uses a BigQuery load job (`load_table_from_json` with `WRITE_APPEND`) and never updates rows. Duplicates are removed in the staging layer. The raw table is a full history, but the loader itself is not idempotent. Re-running a failed task can add duplicate raw rows, which dbt then removes. No duplicates have occurred so far (425 raw rows, 425 unique observations), so this mechanism is covered by dbt's `unique` test but not yet exercised by real duplicates. The loader originally used streaming inserts (`insert_rows_json`), but those land in a buffer that is not immediately visible, so dbt could rebuild the marts before the new rows were queryable; a load job makes the data available synchronously.
-- **Partitioning and clustering.** The raw table is partitioned by day, and the fact table is partitioned by date and clustered by city and weather type, to limit the data scanned by dashboard queries.
-- **Quality gate after dbt.** The audit reads the marts, so it checks what the dashboard actually shows, and a stale or incomplete load stops the pipeline. The `schedule_gap` check makes a missed 6-hour slot visible too, which the freshness check alone could not do.
+- **Partitioning and clustering.** The raw table is partitioned by day, and the fact table is partitioned by date and clustered by city and weather type, to limit the data scanned by serving API queries.
+- **Quality gate after dbt.** The audit reads the marts, so it checks what the serving API exposes, and a stale or incomplete load stops the pipeline. The `schedule_gap` check makes a missed 6-hour slot visible too, which the freshness check alone could not do.
 - **Freshness measured in seconds.** `TIMESTAMP_DIFF` in minutes rounds a just-loaded observation down to 0, and `0 or 9999` in Python then falls back to "no data"; measuring in seconds avoids that false alarm.
 - **Guaranteed trigger on Cloud Scheduler, compute on Cloud Run Jobs.** GitHub Actions `schedule` triggers share a queue and proved unreliable (see [Known failures](#known-failures)), so the trigger moved to a dedicated scheduler and the runner to a container. The job uses the runtime service account through ADC (`DBT_TARGET=cloud` in `profiles.yml`), so no long-lived key is stored in Secret Manager, only the OpenWeatherMap API key. Scheduler retries are disabled because the loader is not idempotent yet; the job itself allows one task retry and a 15-minute timeout.
-- **Cost stays inside the free tier.** With 1 vCPU, 512 MiB, ~2 minutes per run and 4 runs a day, the job uses roughly 14,400 vCPU-seconds and 7,200 GiB-seconds per month against monthly free tiers of 240,000 vCPU-seconds and 450,000 GiB-seconds. Cloud Scheduler (1 job, 3 free), Secret Manager and Cloud Build are also within their free tiers; even without the free tier, the Cloud Run usage at this size is under $0.30/month. Keep an eye on runaway retries and set a billing budget alert as described in [docs/SETUP.md](docs/SETUP.md#scheduler-in-cloud-run--cloud-scheduler).
+- **Serving split: Go API on Cloud Run, Next.js on Vercel.** The Go service reads only the marts through ADC as `weather-serving-sa` (`bigquery.jobUser` plus dataset-level `READER` on `weather_data_marts`), caches responses in memory for 5 minutes (max 256 entries), sets `Cache-Control` headers and restricts browser origins via `ALLOWED_ORIGINS` (including `https://*.vercel.app` for previews). It is hardened against abuse: per-IP token-bucket rate limiting (default 60 requests/minute, burst 20, `429` with `Retry-After`), a city allowlist that rejects unknown/malformed `cities` values (`400`) and normalizes them for cache keys, bounded query parameters and URI length, defensive security headers, parameterized BigQuery queries and `--max-instances 2` on Cloud Run. The Next.js dashboard renders pages on the server with a 5-minute revalidate, so browser visitors never talk to BigQuery. This replaced the local Streamlit dashboard, which mixed hardcoded light cards into a dark theme and had a stale KPI query. The health route is `/health` because Cloud Run intercepts `/healthz` at its frontend.
+- **Cost stays inside the free tier.** With 1 vCPU, 512 MiB, ~2 minutes per run and 4 runs a day, the job uses roughly 14,400 vCPU-seconds and 7,200 GiB-seconds per month against monthly free tiers of 240,000 vCPU-seconds and 450,000 GiB-seconds. The API service (1 vCPU, 256 MiB, scale-to-zero, max 2 instances), Cloud Scheduler (1 job, 3 free), Secret Manager, Cloud Build and Vercel Hobby are also within their free tiers; even without the free tier, the Cloud Run usage at this size is under $0.30/month. Artifact Registry has a 0.5 GB free tier, so untagged images older than 7 days are removed automatically by the policy in `infra/artifact-cleanup-policy.json` (only the two `:latest` images, ~197 MB, are kept). Keep an eye on runaway retries and set a billing budget alert as described in [docs/SETUP.md](docs/SETUP.md#scheduler-in-cloud-run--cloud-scheduler).
 - **6-hour schedule.** Weather changes slowly, and 6 hours keeps API calls and BigQuery usage small.
 
 ## Known failures
@@ -235,7 +286,8 @@ Since 21 November 2026 the pipeline also ran on GitHub Actions, which is not tie
 - Single data source (OpenWeatherMap) and five cities, so the data volume is small (5 rows per run; 20 rows per day when all four slots run)
 - The loader is not idempotent: a retried run can append duplicate raw rows, which dbt then deduplicates. For the same reason, Cloud Scheduler retries are set to 0 and the Cloud Run Job allows only one task retry
 - `validate_data` runs only in the Airflow DAG, not in the Cloud Run Job or GitHub Actions
-- No unit tests for the Python code yet (the dbt tests are the automated checks)
+- No unit tests for the Python code yet (the dbt tests are the automated checks); the Go API has handler and middleware tests, the Next.js app has no automated tests yet
+- The serving API and dashboard are public and read-only with no authentication; rate limiting is in-memory per Cloud Run instance (at most 2 instances), so it is not a distributed limit. That is fine for public weather data but not for private data or strict abuse protection
 - Great Expectations is not used; quality checks are custom
 - Authentication differs by runner: the Cloud Run Job uses its runtime service account (no key file), Airflow locally uses a mounted key file, and manual GitHub Actions runs use a long-lived service-account key stored in repository secrets (`GCP_SA_KEY`)
 - The first audit after the cutover can still see pre-cutover gaps in its trailing 24-hour window and record `schedule_gap` as WARN/FAIL; this clears after 24 hours
@@ -248,10 +300,12 @@ Since 21 November 2026 the pipeline also ran on GitHub Actions, which is not tie
 - [ ] Make the load fully idempotent (`MERGE` on `observation_id`; the loader now uses a load job but still appends)
 - [ ] Unit tests for the fetcher, loader and quality checker (pytest), run in GitHub Actions
 - [ ] Log the underlying exception for connection errors in the fetcher
+- [x] Deploy the dashboard — done via Go API on Cloud Run + Next.js on Vercel (20 Dec 2026)
+- [ ] CI/CD via GitHub Actions + Workload Identity Federation (Go tests, dbt parse, frontend build; deploy API on push to `main`)
+- [ ] Uptime checks and Cloud Monitoring alerts for the API, dashboard and pipeline job
 - [ ] Add alerts on audit or task failure (email or chat webhook)
 - [ ] Evaluate a second data source with historical data (for example Open-Meteo) for backfill and cross-source checks
-- [ ] Deploy the dashboard
 
 ## Acknowledgements
 
-Weather data from [OpenWeatherMap](https://openweathermap.org/).
+Weather data from [OpenWeatherMap](https://openweathermap.org/). Map tiles in the dashboard are © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors and [CARTO](https://carto.com/attributions).
