@@ -10,6 +10,7 @@ credentials/
 *.json
 !dbt/packages.json
 !great_expectations/great_expectations.yml
+!infra/artifact-cleanup-policy.json
 gcp-credentials.json
 service-account-key.json
 
@@ -220,5 +221,10 @@ package-lock.json
 yarn.lock
 
 
+
+# Serving layer: Next.js manifest/config files are not secrets
+!web/package.json
+!web/package-lock.json
+!web/tsconfig.json
 
 dbt/**/.user.yml
