@@ -12,7 +12,7 @@
 
 A batch ELT pipeline that collects current weather for five Indonesian cities every 6 hours, loads it into **BigQuery**, models it with **dbt**, and checks its health with an automated **data quality audit**. In the cloud it runs as a **Cloud Run Job** triggered by **Cloud Scheduler** on a guaranteed 6-hour schedule; the same ELT steps can be run locally with **Apache Airflow** (Docker Compose) or manually from **GitHub Actions**. A **Go API on Cloud Run** serves the marts and a **Next.js dashboard on Vercel** visualizes them.
 
-**Live dashboard:** [weather-web-vert-ten.vercel.app](https://weather-web-vert-ten.vercel.app) · **API:** [weather-api-t7zjya52lq-et.a.run.app](https://weather-api-t7zjya52lq-et.a.run.app/api/v1/overview)
+**Live dashboard:** [weather-spider.vercel.app](https://weather-spider.vercel.app) · **API:** [weather-api-t7zjya52lq-et.a.run.app](https://weather-api-t7zjya52lq-et.a.run.app/api/v1/overview)
 
 **Status:** runs end to end in the cloud on **Cloud Scheduler → Cloud Run Job → BigQuery → dbt → Go API → Next.js** (pipeline live since 20 December 2026, provisioned with `infra/setup_gcp_scheduler.sh`; serving layer live since 20 December 2026, provisioned with `infra/setup_gcp_serving.sh`), locally with Docker Compose (Airflow), and manually via GitHub Actions. It has been collecting data since 2 November 2026. The schedule moved from GitHub Actions, whose `schedule` trigger turned out to be best-effort and ran only about 44% of the slots, to Cloud Scheduler on 20 December 2026 (see [Known failures](#known-failures)). A Cloud Scheduler-triggered run was verified end to end on 20 December 2026 (24/24 dbt tests, 4 audit checks logged). It is a portfolio project, not a hosted service.
 
@@ -26,7 +26,7 @@ A batch ELT pipeline that collects current weather for five Indonesian cities ev
 | Duplicate rows removed by dbt so far | 0 (425 raw rows, 425 unique observations) |
 | dbt tests | 24 passing |
 | Latest data quality score | 87.5 / 100 (20 Dec 2026, first Cloud Scheduler runs: 3 checks PASS, `schedule_gap` WARN 9.02 h from pre-cutover gaps, expected to clear within 24 h) |
-| Serving layer | Go API on Cloud Run (`weather-api`, scale-to-zero, 5-minute cache) + Next.js dashboard on Vercel ([live](https://weather-web-vert-ten.vercel.app)) |
+| Serving layer | Go API on Cloud Run (`weather-api`, scale-to-zero, 5-minute cache) + Next.js dashboard on Vercel ([live](https://weather-spider.vercel.app)) |
 
 ![Airflow DAG graph](docs/images/airflow-dag.png)
 ![dbt lineage](docs/images/dbt-lineage.png)
@@ -165,7 +165,7 @@ The script is idempotent. It enables the APIs, creates the Artifact Registry rep
 
 ### Serving layer (Go API + Next.js dashboard)
 
-The dashboard is live at [weather-web-vert-ten.vercel.app](https://weather-web-vert-ten.vercel.app) and reads the JSON API at [weather-api-t7zjya52lq-et.a.run.app](https://weather-api-t7zjya52lq-et.a.run.app). It has four pages: **Overview** (KPI cards, Indonesia map, city explorer), **Trends** (daily temperature/humidity/wind, weather distribution, heatmap), **Data Quality** (latest four checks, score history, audit log) and **Pipeline** (schedule, architecture, stack). Light and dark themes are both supported.
+The dashboard is live at [weather-spider.vercel.app](https://weather-spider.vercel.app) and reads the JSON API at [weather-api-t7zjya52lq-et.a.run.app](https://weather-api-t7zjya52lq-et.a.run.app). It has four pages: **Overview** (KPI cards, Indonesia map, city explorer), **Trends** (daily temperature/humidity/wind, weather distribution, heatmap), **Data Quality** (latest four checks, score history, audit log) and **Pipeline** (schedule, architecture, stack). Light and dark themes are both supported.
 
 API endpoints:
 
@@ -203,7 +203,7 @@ Deploy the API to Cloud Run (idempotent; builds `api/Dockerfile` with Cloud Buil
 bash infra/setup_gcp_serving.sh
 ```
 
-The dashboard is a Vercel project named `weather-web` with **Root Directory** `web/`, connected to this repository (pushes to `main` auto-deploy). Production environment variables: `API_URL` and `NEXT_PUBLIC_API_URL`, both set to the Cloud Run URL printed by the setup script. To deploy manually: `vercel deploy --prod --yes --project weather-web` from the repository root. See [docs/SETUP.md](docs/SETUP.md#serving-layer-go-api--nextjs-dashboard) for details.
+The dashboard is a Vercel project named `weather-spider` with **Root Directory** `web/`, connected to this repository (pushes to `main` auto-deploy). Production environment variables: `API_URL` and `NEXT_PUBLIC_API_URL`, both set to the Cloud Run URL printed by the setup script. To deploy manually: `vercel deploy --prod --yes --project weather-spider` from the repository root. See [docs/SETUP.md](docs/SETUP.md#serving-layer-go-api--nextjs-dashboard) for details.
 
 > Never commit `.env` or anything in `credentials/`. Both are listed in `.gitignore`.
 

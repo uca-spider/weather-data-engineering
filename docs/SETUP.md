@@ -556,7 +556,7 @@ gcloud iam service-accounts delete weather-scheduler-sa@PROJECT_ID.iam.gservicea
 The serving layer is public and read-only:
 
 ```
-Next.js dashboard (Vercel, project weather-web, root web/)
+Next.js dashboard (Vercel, project weather-spider, root web/)
         |
         v  HTTPS JSON (server-side fetch, revalidate 300s)
 Go API (Cloud Run service weather-api, scale-to-zero, 5-min in-memory cache)
@@ -656,7 +656,7 @@ npm run dev
 
 ### Deploy the dashboard (Vercel)
 
-The Vercel project is `weather-web`, connected to this GitHub repository with
+The Vercel project is `weather-spider`, connected to this GitHub repository with
 **Root Directory** set to `web/` and Production Branch `main`. Pushes to `main`
 auto-deploy.
 
@@ -674,13 +674,13 @@ auto-deploy.
 
    ```bash
    vercel whoami   # must show your own account
-   vercel deploy --prod --yes --project weather-web
+   vercel deploy --prod --yes --project weather-spider
    ```
 
 3. If the project Root Directory is wrong, fix it with:
 
    ```bash
-   vercel project update weather-web --root-directory web
+   vercel project update weather-spider --root-directory web
    ```
 
 ### Verify
@@ -689,7 +689,7 @@ auto-deploy.
 API_URL=$(gcloud run services describe weather-api --region asia-southeast2 --format 'value(status.url)')
 curl -fsS "$API_URL/health"
 curl -fsS "$API_URL/api/v1/overview"
-curl -sS -D - -o /dev/null -H "Origin: https://weather-web-vert-ten.vercel.app" "$API_URL/api/v1/overview" | grep -i access-control-allow-origin
+curl -sS -D - -o /dev/null -H "Origin: https://weather-spider.vercel.app" "$API_URL/api/v1/overview" | grep -i access-control-allow-origin
 ```
 
 Then open the dashboard pages `/`, `/trends`, `/quality` and `/pipeline` and
@@ -724,7 +724,7 @@ gcloud iam service-accounts delete weather-serving-sa@PROJECT_ID.iam.gserviceacc
 ```
 
 Delete the Vercel project from the dashboard or with
-`vercel project delete weather-web`. Keep the Artifact Registry repository if
+`vercel project delete weather-spider`. Keep the Artifact Registry repository if
 the pipeline still uses it.
 
 ### Troubleshooting
@@ -734,8 +734,8 @@ the pipeline still uses it.
 - **CORS header missing**: add the exact frontend origin to `ALLOWED_ORIGINS` and
   re-run `infra/setup_gcp_serving.sh`.
 - **Vercel deploy fails with `Root Directory "web" does not exist`**: deploy from
-  the repository root with `--project weather-web`, or update the project root
-  with `vercel project update weather-web --root-directory web`.
+  the repository root with `--project weather-spider`, or update the project root
+  with `vercel project update weather-spider --root-directory web`.
 - **API returns 500**: check `gcloud run services logs read weather-api --region asia-southeast2 --limit 50`
   and confirm `weather-serving-sa` has `READER` access on `weather_data_marts`.
 
@@ -760,7 +760,7 @@ After successful setup:
 3. ✅ Trigger manual run to test
 4. ✅ Check BigQuery tables are created
 5. ✅ Run dbt transformations
-6. ✅ Open the live dashboard: [weather-web-vert-ten.vercel.app](https://weather-web-vert-ten.vercel.app)
+6. ✅ Open the live dashboard: [weather-spider.vercel.app](https://weather-spider.vercel.app)
 
 See [README.md](../README.md) for usage instructions.
 
