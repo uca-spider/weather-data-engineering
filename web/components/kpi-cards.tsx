@@ -7,7 +7,7 @@ import {
 } from "lucide-react";
 
 import { StatusPill } from "@/components/ui";
-import { formatRelative, formatUtc } from "@/lib/format";
+import { formatRelative, formatWib } from "@/lib/format";
 import type { Overview } from "@/lib/types";
 import { statusStyle } from "@/lib/weather";
 
@@ -106,7 +106,7 @@ export function KpiCards({ overview }: { overview: Overview }) {
         </div>
         <div>
           <div className="font-display text-base font-bold leading-snug tracking-tight">
-            {formatUtc(overview.last_observation)}
+            {formatWib(overview.last_observation)}
           </div>
           <div className="mt-2 text-xs text-muted-foreground">
             {formatRelative(overview.last_observation)}

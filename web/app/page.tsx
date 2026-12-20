@@ -6,7 +6,7 @@ import { CityExplorer } from "@/components/city-explorer";
 import { KpiCards } from "@/components/kpi-cards";
 import { ErrorPanel, PageIntro, StatusPill } from "@/components/ui";
 import { getCities, getOverview } from "@/lib/api";
-import { formatUtc } from "@/lib/format";
+import { formatWib } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
@@ -45,7 +45,7 @@ export default async function OverviewPage() {
         <div className="hidden items-center gap-2 sm:flex">
           <StatusPill status={status} />
           <span className="text-xs text-muted-foreground">
-            audit {formatUtc(overview.last_audit)}
+            audit {formatWib(overview.last_audit)}
           </span>
         </div>
       </PageIntro>

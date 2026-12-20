@@ -14,7 +14,7 @@ import {
 import { ScheduleCard } from "@/components/schedule-card";
 import { ErrorPanel, PageIntro } from "@/components/ui";
 import { getOverview } from "@/lib/api";
-import { formatUtc } from "@/lib/format";
+import { formatWib } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
@@ -211,8 +211,8 @@ export default async function PipelinePage() {
           </dl>
           <div className="mt-4 flex items-center gap-1.5 rounded-xl border bg-muted/30 px-3 py-2 text-[11px] text-muted-foreground">
             <ArrowRight className="h-3.5 w-3.5 text-primary" />
-            Last observation {formatUtc(overview.last_observation)} · last audit{" "}
-            {formatUtc(overview.last_audit)}
+            Last observation {formatWib(overview.last_observation)} · last audit{" "}
+            {formatWib(overview.last_audit)}
           </div>
         </div>
       </div>

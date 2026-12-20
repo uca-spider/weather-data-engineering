@@ -21,7 +21,7 @@ import {
 } from "recharts";
 
 import { StatusPill } from "@/components/ui";
-import { formatUtc, humanizeCheckName } from "@/lib/format";
+import { formatWib, humanizeCheckName } from "@/lib/format";
 import type { Overview, QualityCheck, QualityRun } from "@/lib/types";
 import { statusStyle } from "@/lib/weather";
 
@@ -61,7 +61,7 @@ function shortTime(iso: string): string {
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
-    timeZone: "UTC",
+    timeZone: "Asia/Jakarta",
   });
 }
 
@@ -171,7 +171,7 @@ export function QualityClient({
               />
             </div>
             <p className="mt-2 text-xs text-muted-foreground">
-              Latest audit {formatUtc(overview.last_audit)}
+              Latest audit {formatWib(overview.last_audit)}
             </p>
           </div>
         </div>
@@ -235,7 +235,7 @@ export function QualityClient({
           <div>
             <h2 className="font-display text-base font-semibold">Quality score history</h2>
             <p className="text-xs text-muted-foreground">
-              Average of the checks in each audit run (PASS 100 · WARN 50 · FAIL 0)
+              Average of the checks in each audit run (PASS 100 · WARN 50 · FAIL 0) · times in WIB
             </p>
           </div>
           <span className="pill bg-muted text-muted-foreground">{runs.length} runs</span>
@@ -306,7 +306,7 @@ export function QualityClient({
           <table className="data-table">
             <thead>
               <tr>
-                <th>Timestamp (UTC)</th>
+                <th>Timestamp (WIB)</th>
                 <th>Check</th>
                 <th>Status</th>
                 <th>Metric</th>
@@ -317,7 +317,7 @@ export function QualityClient({
               {filteredLogs.map((log, i) => (
                 <tr key={`${log.check_timestamp}-${log.check_name}-${i}`}>
                   <td className="whitespace-nowrap text-xs text-muted-foreground">
-                    {formatUtc(log.check_timestamp)}
+                    {formatWib(log.check_timestamp)}
                   </td>
                   <td className="whitespace-nowrap font-medium">
                     {humanizeCheckName(log.check_name)}

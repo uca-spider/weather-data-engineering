@@ -1,4 +1,4 @@
-import { formatUtc, tempColor } from "@/lib/format";
+import { formatWib, tempColor } from "@/lib/format";
 import type { CityObservation } from "@/lib/types";
 import { weatherIcon } from "@/lib/weather";
 
@@ -53,7 +53,7 @@ export function CitiesTable({ cities }: { cities: CityObservation[] }) {
                     </span>
                   </td>
                   <td className="whitespace-nowrap text-xs text-muted-foreground">
-                    {formatUtc(city.observation_timestamp)}
+                    {formatWib(city.observation_timestamp)}
                   </td>
                 </tr>
               );

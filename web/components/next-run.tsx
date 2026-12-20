@@ -3,6 +3,8 @@
 import { Clock } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { formatWib, formatWibTime } from "@/lib/format";
+
 // Next occurrences of the "19 */6 * * *" UTC schedule.
 export function nextRuns(from: Date, count = 1): Date[] {
   const runs: Date[] = [];
@@ -44,16 +46,16 @@ export function NextRun() {
   }
 
   const next = nextRuns(now, 1)[0];
-  const utcLabel = next.toISOString().slice(11, 16) + " UTC";
+  const wibLabel = formatWibTime(next.toISOString());
 
   return (
     <span
       className="hidden items-center gap-1.5 rounded-full border bg-muted/50 px-3 py-1.5 text-xs font-medium text-muted-foreground md:inline-flex"
-      title={`Next scheduled run at ${next.toISOString()}`}
+      title={`Next scheduled run at ${formatWib(next.toISOString())}`}
     >
       <Clock className="h-3.5 w-3.5 text-primary" />
       Next run in <span className="font-semibold text-foreground">{formatCountdown(next.getTime() - now.getTime())}</span>
-      <span className="text-muted-foreground/70">· {utcLabel}</span>
+      <span className="text-muted-foreground/70">· {wibLabel}</span>
     </span>
   );
 }

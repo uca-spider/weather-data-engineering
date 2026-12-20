@@ -13,7 +13,7 @@ import {
 import { useMemo, useState } from "react";
 
 import { Skeleton } from "@/components/ui";
-import { formatUtc, tempColor } from "@/lib/format";
+import { formatWib, tempColor } from "@/lib/format";
 import type { CityObservation } from "@/lib/types";
 import { weatherIcon } from "@/lib/weather";
 
@@ -148,7 +148,7 @@ export function CityExplorer({ cities }: { cities: CityObservation[] }) {
 
         <div className="mt-auto flex items-center gap-1.5 text-[11px] text-muted-foreground">
           <Eye className="h-3.5 w-3.5" />
-          Observed {formatUtc(selected.observation_timestamp)}
+          Observed {formatWib(selected.observation_timestamp)}
         </div>
       </div>
     </div>

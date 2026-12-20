@@ -4,7 +4,7 @@ import { CalendarClock, Clock, RefreshCw, Timer } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { formatCountdown, nextRuns } from "@/components/next-run";
-import { formatUtc } from "@/lib/format";
+import { formatWib } from "@/lib/format";
 
 export function ScheduleCard({
   cron,
@@ -42,7 +42,9 @@ export function ScheduleCard({
       <div className="rounded-xl border bg-muted/30 p-3">
         <p className="label-caps">Cron</p>
         <p className="mt-1 font-mono text-sm font-semibold">{cron}</p>
-        <p className="mt-0.5 text-[11px] text-muted-foreground">{timezone} · every 6 hours</p>
+        <p className="mt-0.5 text-[11px] text-muted-foreground">
+          {timezone} · every 6 hours · times shown in WIB
+        </p>
       </div>
 
       <div>
@@ -60,7 +62,7 @@ export function ScheduleCard({
               >
                 <span className="inline-flex items-center gap-1.5">
                   <Clock className="h-3.5 w-3.5" />
-                  {formatUtc(run.toISOString())}
+                  {formatWib(run.toISOString())}
                 </span>
                 <span className="tabular-nums">
                   {i === 0 && now ? `in ${formatCountdown(run.getTime() - now.getTime())}` : ""}
@@ -76,13 +78,13 @@ export function ScheduleCard({
           <span className="inline-flex items-center gap-1.5">
             <Timer className="h-3.5 w-3.5" /> Last audit
           </span>
-          <span className="font-medium text-foreground">{formatUtc(lastAudit)}</span>
+          <span className="font-medium text-foreground">{formatWib(lastAudit)}</span>
         </div>
         <div className="flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5">
             <RefreshCw className="h-3.5 w-3.5" /> Last observation
           </span>
-          <span className="font-medium text-foreground">{formatUtc(lastObservation)}</span>
+          <span className="font-medium text-foreground">{formatWib(lastObservation)}</span>
         </div>
       </div>
     </div>

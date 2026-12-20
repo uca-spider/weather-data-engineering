@@ -1,4 +1,6 @@
-export function formatUtc(iso: string | null | undefined, withTime = true): string {
+const WIB_TIME_ZONE = "Asia/Jakarta";
+
+export function formatWib(iso: string | null | undefined, withTime = true): string {
   if (!iso) return "—";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "—";
@@ -10,10 +12,22 @@ export function formatUtc(iso: string | null | undefined, withTime = true): stri
         hour: "2-digit",
         minute: "2-digit",
         hour12: false,
-        timeZone: "UTC",
+        timeZone: WIB_TIME_ZONE,
       }
-    : { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" };
-  return `${date.toLocaleString("en-GB", opts)} UTC`;
+    : { day: "2-digit", month: "short", year: "numeric", timeZone: WIB_TIME_ZONE };
+  return `${date.toLocaleString("en-GB", opts)} WIB`;
+}
+
+export function formatWibTime(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "—";
+  return `${date.toLocaleTimeString("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+    timeZone: WIB_TIME_ZONE,
+  })} WIB`;
 }
 
 export function formatShortDate(isoDate: string): string {
