@@ -29,7 +29,7 @@ export function SiteHeader() {
           </span>
           <span className="leading-tight">
             <span className="block font-display text-sm font-bold tracking-tight sm:text-base">
-              Nusantara Weather
+              Weather Spider
             </span>
             <span className="hidden text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground sm:block">
               Data Platform

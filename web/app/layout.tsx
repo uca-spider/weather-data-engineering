@@ -27,8 +27,8 @@ const mono = JetBrains_Mono({
 
 export const metadata: Metadata = {
   title: {
-    default: "Nusantara Weather Intelligence",
-    template: "%s · Nusantara Weather",
+    default: "Weather Spider",
+    template: "%s · Weather Spider",
   },
   description:
     "Weather monitoring and data quality observability for five Indonesian cities, served from BigQuery marts via a Go API.",
