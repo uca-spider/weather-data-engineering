@@ -1,19 +1,11 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import {
-  Cloud,
-  Compass,
-  Droplets,
-  Eye,
-  Gauge,
-  Thermometer,
-  Wind,
-} from "lucide-react";
+import { Cloud, Compass, Droplets, Gauge, Thermometer, Wind } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { Skeleton } from "@/components/ui";
-import { formatWib, tempColor } from "@/lib/format";
+import { TEMP_BANDS, formatWib, tempColor } from "@/lib/format";
 import type { CityObservation } from "@/lib/types";
 import { weatherIcon } from "@/lib/weather";
 
@@ -32,12 +24,12 @@ function Stat({
   value: string;
 }) {
   return (
-    <div className="rounded-xl border bg-muted/30 p-3">
-      <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.1em] text-muted-foreground">
-        <Icon className="h-3.5 w-3.5" />
+    <div className="rounded-md border bg-muted/40 p-2.5">
+      <div className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-[0.06em] text-muted-foreground">
+        <Icon className="h-3 w-3" />
         {label}
       </div>
-      <div className="mt-1 text-sm font-semibold">{value}</div>
+      <div className="mt-1 text-sm font-medium tabular-nums">{value}</div>
     </div>
   );
 }
@@ -59,23 +51,23 @@ export function CityExplorer({ cities }: { cities: CityObservation[] }) {
   return (
     <div className="grid gap-4 lg:grid-cols-3">
       <div className="card overflow-hidden lg:col-span-2">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-4">
+        <div className="flex flex-wrap items-start justify-between gap-2 border-b px-4 py-3 sm:px-5">
           <div>
-            <h2 className="font-display text-base font-semibold">Temperature map</h2>
+            <h2 className="text-base font-semibold">Temperature map</h2>
             <p className="text-xs text-muted-foreground">
-              Click a marker or a city chip to inspect current conditions
+              Select a city on the map or below.
             </p>
           </div>
-          <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
-            <span className="inline-flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-full" style={{ background: "#0ea5e9" }} /> &lt;26°
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-full" style={{ background: "#f59e0b" }} /> 29–31°
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-full" style={{ background: "#ef4444" }} /> &gt;33°
-            </span>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+            {TEMP_BANDS.map((band) => (
+              <span key={band.label} className="inline-flex items-center gap-1.5">
+                <span
+                  className="h-2 w-2 rounded-sm"
+                  style={{ background: band.color }}
+                />
+                {band.label}
+              </span>
+            ))}
           </div>
         </div>
         <div className="h-[380px] sm:h-[440px]">
@@ -93,9 +85,9 @@ export function CityExplorer({ cities }: { cities: CityObservation[] }) {
                 key={city.city_name}
                 type="button"
                 onClick={() => setSelectedCity(city.city_name)}
-                className={`flex shrink-0 items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+                className={`flex shrink-0 items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors ${
                   active
-                    ? "border-primary/40 bg-accent text-accent-foreground"
+                    ? "border-primary/40 bg-primary/10 text-primary"
                     : "text-muted-foreground hover:bg-muted hover:text-foreground"
                 }`}
               >
@@ -104,7 +96,9 @@ export function CityExplorer({ cities }: { cities: CityObservation[] }) {
                   style={{ background: tempColor(city.temperature) }}
                 />
                 {city.city_name}
-                <span className="font-semibold">{city.temperature.toFixed(1)}°</span>
+                <span className="font-semibold tabular-nums">
+                  {city.temperature.toFixed(1)}°
+                </span>
               </button>
             );
           })}
@@ -112,25 +106,21 @@ export function CityExplorer({ cities }: { cities: CityObservation[] }) {
       </div>
 
       <div className="card card-pad flex flex-col gap-5">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <p className="label-caps">Selected city</p>
-            <h2 className="mt-1 font-display text-2xl font-bold tracking-tight">
-              {selected.city_name}
-            </h2>
-            <p className="mt-1 text-sm capitalize text-muted-foreground">
-              {selected.weather_description}
-            </p>
-          </div>
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-teal-500/15 to-sky-500/15 text-primary">
-            <WeatherIcon className="h-7 w-7" />
-          </div>
+        <div>
+          <p className="label-caps">Selected city</p>
+          <h2 className="mt-1 text-2xl font-semibold tracking-tight">
+            {selected.city_name}
+          </h2>
+          <p className="mt-1 flex items-center gap-1.5 text-sm capitalize text-muted-foreground">
+            <WeatherIcon className="h-4 w-4" />
+            {selected.weather_description}
+          </p>
         </div>
 
         <div className="flex items-end gap-2">
-          <span className="font-display text-5xl font-bold leading-none tracking-tight">
+          <span className="text-4xl font-semibold leading-none tracking-tight tabular-nums">
             {selected.temperature.toFixed(1)}
-            <span className="text-2xl">°C</span>
+            <span className="text-xl">°C</span>
           </span>
           <span className="pb-1 text-xs text-muted-foreground">
             feels like {selected.feels_like.toFixed(1)}°C
@@ -142,12 +132,19 @@ export function CityExplorer({ cities }: { cities: CityObservation[] }) {
           <Stat icon={Gauge} label="Pressure" value={`${selected.pressure} hPa`} />
           <Stat icon={Wind} label="Wind" value={`${selected.wind_speed.toFixed(1)} m/s`} />
           <Stat icon={Cloud} label="Cloud cover" value={`${selected.cloudiness}%`} />
-          <Stat icon={Thermometer} label="Feels like" value={`${selected.feels_like.toFixed(1)}°C`} />
-          <Stat icon={Compass} label="Coordinates" value={`${selected.latitude.toFixed(2)}, ${selected.longitude.toFixed(2)}`} />
+          <Stat
+            icon={Thermometer}
+            label="Feels like"
+            value={`${selected.feels_like.toFixed(1)}°C`}
+          />
+          <Stat
+            icon={Compass}
+            label="Coordinates"
+            value={`${selected.latitude.toFixed(2)}, ${selected.longitude.toFixed(2)}`}
+          />
         </div>
 
-        <div className="mt-auto flex items-center gap-1.5 text-[11px] text-muted-foreground">
-          <Eye className="h-3.5 w-3.5" />
+        <div className="mt-auto text-[11px] text-muted-foreground">
           Observed {formatWib(selected.observation_timestamp)}
         </div>
       </div>

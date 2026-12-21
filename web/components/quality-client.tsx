@@ -1,13 +1,6 @@
 "use client";
 
-import {
-  CalendarClock,
-  CheckCircle2,
-  Clock,
-  MapPin,
-  Thermometer,
-  XCircle,
-} from "lucide-react";
+import { useTheme } from "next-themes";
 import { useMemo, useState } from "react";
 import {
   Area,
@@ -22,30 +15,9 @@ import {
 
 import { StatusPill } from "@/components/ui";
 import { formatWib, humanizeCheckName } from "@/lib/format";
+import { PALETTE, type Palette } from "@/lib/palette";
 import type { Overview, QualityCheck, QualityRun } from "@/lib/types";
-import { statusStyle } from "@/lib/weather";
-
-const CHECK_ICONS: Record<string, typeof Clock> = {
-  freshness_sla: Clock,
-  city_completeness_rate: MapPin,
-  tropical_climate_range: Thermometer,
-  schedule_gap: CalendarClock,
-};
-
-const tooltipStyle = {
-  backgroundColor: "hsl(var(--card))",
-  border: "1px solid hsl(var(--border))",
-  borderRadius: 12,
-  color: "hsl(var(--foreground))",
-  fontSize: 12,
-  boxShadow: "0 12px 32px -16px rgba(15, 23, 42, 0.4)",
-};
-
-function ringColor(status: string): string {
-  if (status === "HEALTHY") return "hsl(var(--success))";
-  if (status === "CRITICAL FAIL") return "hsl(var(--danger))";
-  return "hsl(var(--warning))";
-}
+import { qualityStatus, statusStyle } from "@/lib/weather";
 
 function metricText(check: QualityCheck): string {
   if (check.check_name === "city_completeness_rate") return `${check.metric_value.toFixed(0)}%`;
@@ -65,6 +37,12 @@ function shortTime(iso: string): string {
   });
 }
 
+function ringColor(status: string, palette: Palette): string {
+  if (status === "HEALTHY") return palette.healthy;
+  if (status === "CRITICAL FAIL") return palette.failed;
+  return palette.delayed;
+}
+
 export function QualityClient({
   overview,
   runs,
@@ -74,6 +52,9 @@ export function QualityClient({
   runs: QualityRun[];
   logs: QualityCheck[];
 }) {
+  const { resolvedTheme } = useTheme();
+  const palette = PALETTE[resolvedTheme === "dark" ? "dark" : "light"];
+
   const [statusFilter, setStatusFilter] = useState<"ALL" | "PASS" | "WARN" | "FAIL">("ALL");
 
   const filteredLogs = useMemo(
@@ -102,8 +83,6 @@ export function QualityClient({
       runs.map((r) => ({
         time: shortTime(r.check_timestamp),
         score: r.score,
-        warn: r.warn_count,
-        fail: r.fail_count,
       })),
     [runs],
   );
@@ -111,7 +90,15 @@ export function QualityClient({
   const radius = 52;
   const circumference = 2 * Math.PI * radius;
   const offset = circumference * (1 - Math.min(100, Math.max(0, overview.quality_score)) / 100);
-  const color = ringColor(overview.quality_status);
+  const color = ringColor(overview.quality_status, palette);
+
+  const tooltipStyle = {
+    backgroundColor: palette.panel,
+    border: `1px solid ${palette.border}`,
+    borderRadius: 6,
+    color: palette.text,
+    fontSize: 12,
+  };
 
   return (
     <div className="space-y-5">
@@ -124,7 +111,7 @@ export function QualityClient({
                 cy="60"
                 r={radius}
                 fill="none"
-                stroke="hsl(var(--border))"
+                stroke={palette.border}
                 strokeWidth="10"
               />
               <circle
@@ -143,7 +130,7 @@ export function QualityClient({
                 x="60"
                 y="58"
                 textAnchor="middle"
-                style={{ fontSize: 24, fontWeight: 700, fill: "hsl(var(--foreground))" }}
+                style={{ fontSize: 24, fontWeight: 700, fill: palette.text }}
               >
                 {overview.quality_score.toFixed(1)}
               </text>
@@ -151,7 +138,7 @@ export function QualityClient({
                 x="60"
                 y="74"
                 textAnchor="middle"
-                style={{ fontSize: 9, fill: "hsl(var(--muted-foreground))" }}
+                style={{ fontSize: 9, fill: palette.muted }}
               >
                 out of 100
               </text>
@@ -160,15 +147,7 @@ export function QualityClient({
           <div>
             <p className="label-caps">Overall quality score</p>
             <div className="mt-1.5">
-              <StatusPill
-                status={
-                  overview.quality_status === "HEALTHY"
-                    ? "PASS"
-                    : overview.quality_status === "CRITICAL FAIL"
-                      ? "FAIL"
-                      : "WARN"
-                }
-              />
+              <StatusPill status={qualityStatus(overview.quality_status)} />
             </div>
             <p className="mt-2 text-xs text-muted-foreground">
               Latest audit {formatWib(overview.last_audit)}
@@ -177,50 +156,47 @@ export function QualityClient({
         </div>
 
         <div className="card card-pad lg:col-span-2">
-          <div className="mb-3 flex items-center justify-between">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="font-display text-base font-semibold">Latest audit run</h2>
+              <h2 className="text-base font-semibold">Latest audit run</h2>
               <p className="text-xs text-muted-foreground">
-                Four automated checks written to `data_quality_audit_log`
+                Four automated checks written to data_quality_audit_log
               </p>
             </div>
             <div className="flex items-center gap-2 text-xs">
-              <span className="pill bg-success/10 text-success">
-                <CheckCircle2 className="h-3.5 w-3.5" /> {counts.pass} pass
-              </span>
-              <span className="pill bg-warning/10 text-warning">{counts.warn} warn</span>
-              <span className="pill bg-danger/10 text-danger">
-                <XCircle className="h-3.5 w-3.5" /> {counts.fail} fail
-              </span>
+              <span className="pill bg-healthy/10 text-healthy">{counts.pass} pass</span>
+              <span className="pill bg-delayed/10 text-delayed">{counts.warn} warn</span>
+              <span className="pill bg-failed/10 text-failed">{counts.fail} fail</span>
             </div>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             {overview.checks.map((check) => {
-              const Icon = CHECK_ICONS[check.check_name] ?? Clock;
               const style = statusStyle(check.status);
               return (
-                <div key={check.check_name} className="rounded-xl border bg-muted/20 p-3.5">
+                <div key={check.check_name} className="rounded-md border bg-muted/30 p-3">
                   <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="rounded-lg bg-muted p-1.5 text-primary">
-                        <Icon className="h-4 w-4" />
-                      </span>
-                      <div>
-                        <p className="text-sm font-semibold">{humanizeCheckName(check.check_name)}</p>
-                        <p className="text-[11px] text-muted-foreground">{check.check_category}</p>
-                      </div>
+                    <div>
+                      <p className="text-sm font-semibold">
+                        {humanizeCheckName(check.check_name)}
+                      </p>
+                      <p className="text-[11px] text-muted-foreground">{check.check_category}</p>
                     </div>
                     <StatusPill status={check.status} />
                   </div>
-                  <div className="mt-2.5 flex items-baseline gap-2">
-                    <span className={`font-display text-lg font-bold ${style.text}`}>
+                  <div className="mt-2 flex items-baseline gap-2">
+                    <span
+                      className={`whitespace-nowrap text-base font-semibold tabular-nums ${style.text}`}
+                    >
                       {metricText(check)}
                     </span>
                     <span className="text-[11px] text-muted-foreground">
                       threshold {check.threshold}
                     </span>
                   </div>
-                  <p className="mt-1 line-clamp-2 text-xs text-muted-foreground" title={check.message}>
+                  <p
+                    className="mt-1 line-clamp-2 text-xs text-muted-foreground"
+                    title={check.message}
+                  >
                     {check.message}
                   </p>
                 </div>
@@ -233,65 +209,68 @@ export function QualityClient({
       <div className="card card-pad">
         <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
           <div>
-            <h2 className="font-display text-base font-semibold">Quality score history</h2>
+            <h2 className="text-base font-semibold">Quality score history</h2>
             <p className="text-xs text-muted-foreground">
               Average of the checks in each audit run (PASS 100 · WARN 50 · FAIL 0) · times in WIB
             </p>
           </div>
-          <span className="pill bg-muted text-muted-foreground">{runs.length} runs</span>
+          <span className="rounded bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+            {runs.length} runs
+          </span>
         </div>
         <ResponsiveContainer width="100%" height={260}>
           <AreaChart data={history} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
-            <defs>
-              <linearGradient id="scoreGradient" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="hsl(var(--primary))" stopOpacity={0.35} />
-                <stop offset="100%" stopColor="hsl(var(--primary))" stopOpacity={0.02} />
-              </linearGradient>
-            </defs>
-            <CartesianGrid stroke="hsl(var(--border))" strokeDasharray="3 3" vertical={false} />
+            <CartesianGrid stroke={palette.border} strokeDasharray="3 3" vertical={false} />
             <XAxis
               dataKey="time"
-              tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10 }}
-              axisLine={{ stroke: "hsl(var(--border))" }}
+              tick={{ fill: palette.muted, fontSize: 10 }}
+              axisLine={{ stroke: palette.border }}
               tickLine={false}
               minTickGap={30}
             />
             <YAxis
               domain={[0, 100]}
               ticks={[0, 50, 100]}
-              tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10 }}
+              tick={{ fill: palette.muted, fontSize: 10 }}
               axisLine={false}
               tickLine={false}
             />
             <Tooltip contentStyle={tooltipStyle} />
-            <ReferenceLine y={100} stroke="hsl(var(--success))" strokeDasharray="4 4" strokeOpacity={0.6} />
+            <ReferenceLine
+              y={100}
+              stroke={palette.healthy}
+              strokeDasharray="4 4"
+              strokeOpacity={0.5}
+            />
             <Area
               type="monotone"
               dataKey="score"
               name="Score"
-              stroke="hsl(var(--primary))"
+              stroke={palette.source2}
               strokeWidth={2}
-              fill="url(#scoreGradient)"
+              fill={palette.source2}
+              fillOpacity={0.1}
+              isAnimationActive={false}
             />
           </AreaChart>
         </ResponsiveContainer>
       </div>
 
       <div className="card overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3 sm:px-5">
           <div>
-            <h2 className="font-display text-base font-semibold">Audit log</h2>
+            <h2 className="text-base font-semibold">Audit log</h2>
             <p className="text-xs text-muted-foreground">
               Showing {filteredLogs.length} of {logs.length} recent entries
             </p>
           </div>
-          <div className="flex items-center gap-1 rounded-lg border p-1">
+          <div className="flex items-center gap-0.5 rounded-md border p-0.5">
             {(["ALL", "PASS", "WARN", "FAIL"] as const).map((status) => (
               <button
                 key={status}
                 type="button"
                 onClick={() => setStatusFilter(status)}
-                className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
+                className={`rounded px-2.5 py-1 text-xs font-semibold transition-colors ${
                   statusFilter === status
                     ? "bg-primary text-primary-foreground"
                     : "text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -316,7 +295,7 @@ export function QualityClient({
             <tbody>
               {filteredLogs.map((log, i) => (
                 <tr key={`${log.check_timestamp}-${log.check_name}-${i}`}>
-                  <td className="whitespace-nowrap text-xs text-muted-foreground">
+                  <td className="whitespace-nowrap text-xs tabular-nums text-muted-foreground">
                     {formatWib(log.check_timestamp)}
                   </td>
                   <td className="whitespace-nowrap font-medium">
@@ -325,7 +304,9 @@ export function QualityClient({
                   <td>
                     <StatusPill status={log.status} />
                   </td>
-                  <td className="whitespace-nowrap text-muted-foreground">{metricText(log)}</td>
+                  <td className="whitespace-nowrap tabular-nums text-muted-foreground">
+                    {metricText(log)}
+                  </td>
                   <td className="max-w-[420px]">
                     <span className="block truncate text-muted-foreground" title={log.message}>
                       {log.message}

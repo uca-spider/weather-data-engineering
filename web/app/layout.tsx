@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Inter, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
+import { Inter, JetBrains_Mono } from "next/font/google";
 
 import { SiteHeader } from "@/components/site-header";
 import { ThemeProvider } from "@/components/theme-provider";
@@ -10,12 +10,6 @@ import "leaflet/dist/leaflet.css";
 const inter = Inter({
   subsets: ["latin"],
   variable: "--font-sans",
-  display: "swap",
-});
-
-const jakarta = Plus_Jakarta_Sans({
-  subsets: ["latin"],
-  variable: "--font-display",
   display: "swap",
 });
 
@@ -31,7 +25,7 @@ export const metadata: Metadata = {
     template: "%s · Weather Spider",
   },
   description:
-    "Weather monitoring and data quality observability for five Indonesian cities, served from BigQuery marts via a Go API.",
+    "Weather monitoring and data quality checks for five Indonesian cities, served from BigQuery marts via a Go API.",
 };
 
 export default function RootLayout({
@@ -39,20 +33,18 @@ export default function RootLayout({
 }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <body
-        className={`${inter.variable} ${jakarta.variable} ${mono.variable} min-h-screen font-sans`}
-      >
+      <body className={`${inter.variable} ${mono.variable} flex min-h-screen flex-col font-sans`}>
         <ThemeProvider>
           <SiteHeader />
-          <main className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+          <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
             {children}
           </main>
           <footer className="border-t">
-            <div className="mx-auto flex w-full max-w-7xl flex-col gap-1 px-4 py-6 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
-              <span>
+            <div className="mx-auto flex w-full max-w-7xl flex-col gap-1 px-4 py-5 text-[11px] text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
+              <span className="font-mono">
                 OpenWeatherMap → Cloud Scheduler → Cloud Run Job → BigQuery → dbt → Go API → Next.js
               </span>
-              <span>Refreshed every 6 hours · Data cached 5 minutes</span>
+              <span>Refreshed every 6 hours · Cached 5 minutes</span>
             </div>
           </footer>
         </ThemeProvider>

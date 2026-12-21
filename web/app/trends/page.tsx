@@ -1,6 +1,7 @@
 import { TrendsClient } from "@/components/trends-client";
 import { ErrorPanel, PageIntro } from "@/components/ui";
 import { getTrends } from "@/lib/api";
+import { formatShortDate } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
@@ -14,8 +15,7 @@ export default async function TrendsPage() {
     return (
       <>
         <PageIntro
-          eyebrow="Trends"
-          title="Historical weather trends"
+          title="Historical trends"
           description="Daily aggregates per city from the dbt mart agg_daily_weather."
         />
         <ErrorPanel message={err instanceof Error ? err.message : undefined} />
@@ -28,13 +28,12 @@ export default async function TrendsPage() {
   const last = dates[dates.length - 1];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageIntro
-        eyebrow="Trends"
-        title="Historical weather trends"
+        title="Historical trends"
         description={
           first && last
-            ? `Daily aggregates per city from ${first} to ${last}, computed by dbt from raw observations.`
+            ? `Daily aggregates per city from ${formatShortDate(first)} to ${formatShortDate(last)}.`
             : "Daily aggregates per city from the dbt mart agg_daily_weather."
         }
       />

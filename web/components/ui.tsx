@@ -1,4 +1,4 @@
-import { AlertTriangle, RefreshCw } from "lucide-react";
+import { AlertTriangle } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { cn } from "@/lib/cn";
@@ -21,25 +21,20 @@ export function StatusPill({
 }
 
 export function PageIntro({
-  eyebrow,
   title,
   description,
   children,
 }: {
-  eyebrow?: string;
   title: string;
   description?: string;
   children?: ReactNode;
 }) {
   return (
-    <div className="mb-7 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+    <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
       <div>
-        {eyebrow ? <p className="label-caps mb-1.5">{eyebrow}</p> : null}
-        <h1 className="font-display text-2xl font-bold tracking-tight sm:text-3xl">
-          {title}
-        </h1>
+        <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">{title}</h1>
         {description ? (
-          <p className="mt-1.5 max-w-2xl text-sm text-muted-foreground">{description}</p>
+          <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{description}</p>
         ) : null}
       </div>
       {children ? <div className="flex shrink-0 items-center gap-2">{children}</div> : null}
@@ -55,16 +50,15 @@ export function ErrorPanel({
   message?: string;
 }) {
   return (
-    <div className="card card-pad flex flex-col items-start gap-3 border-danger/30 bg-danger/5">
-      <div className="flex items-center gap-2 text-danger">
-        <AlertTriangle className="h-5 w-5" />
-        <h2 className="font-display text-base font-semibold">{title}</h2>
+    <div className="card card-pad flex flex-col items-start gap-2 border-failed/30 bg-failed/5">
+      <div className="flex items-center gap-2 text-failed">
+        <AlertTriangle className="h-4 w-4" />
+        <h2 className="text-sm font-semibold">{title}</h2>
       </div>
       <p className="text-sm text-muted-foreground">
         {message ?? "The weather API did not respond. Check the Cloud Run service and try again."}
       </p>
-      <p className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-        <RefreshCw className="h-3.5 w-3.5" />
+      <p className="text-xs text-muted-foreground">
         Data is cached for 5 minutes; reload the page to retry.
       </p>
     </div>
@@ -72,5 +66,5 @@ export function ErrorPanel({
 }
 
 export function Skeleton({ className }: { className?: string }) {
-  return <div className={cn("animate-pulse rounded-lg bg-muted", className)} />;
+  return <div className={cn("animate-pulse rounded-md bg-muted", className)} />;
 }

@@ -10,6 +10,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+import type { Palette, PaletteKey } from "@/lib/palette";
+
 export function weatherIcon(weatherMain: string | null | undefined): LucideIcon {
   const key = (weatherMain ?? "").toLowerCase();
   if (key.includes("thunder")) return CloudLightning;
@@ -23,53 +25,61 @@ export function weatherIcon(weatherMain: string | null | undefined): LucideIcon 
   return CloudSun;
 }
 
-export const CITY_COLORS = [
-  "#0d9488",
-  "#f59e0b",
-  "#6366f1",
-  "#f43f5e",
-  "#0ea5e9",
-  "#8b5cf6",
-  "#84cc16",
+const CITY_COLOR_KEYS: PaletteKey[] = [
+  "source1",
+  "source2",
+  "source3",
+  "source4",
+  "running",
 ];
 
-export const WEATHER_COLORS: Record<string, string> = {
-  Clear: "#f59e0b",
-  Clouds: "#64748b",
-  Rain: "#0ea5e9",
-  Drizzle: "#38bdf8",
-  Thunderstorm: "#8b5cf6",
-  Mist: "#94a3b8",
-  Fog: "#94a3b8",
-  Haze: "#a8a29e",
-  Smoke: "#a8a29e",
+export function cityColor(index: number, palette: Palette): string {
+  return palette[CITY_COLOR_KEYS[index % CITY_COLOR_KEYS.length]];
+}
+
+const WEATHER_COLOR_KEYS: Record<string, PaletteKey> = {
+  Clear: "delayed",
+  Clouds: "paused",
+  Rain: "running",
+  Drizzle: "source2",
+  Thunderstorm: "source1",
+  Mist: "source4",
+  Fog: "source4",
+  Haze: "source4",
+  Smoke: "source4",
 };
 
-export function weatherColor(name: string): string {
-  for (const [key, color] of Object.entries(WEATHER_COLORS)) {
-    if (name.toLowerCase().includes(key.toLowerCase())) return color;
+export function weatherColor(name: string, palette: Palette): string {
+  for (const [key, role] of Object.entries(WEATHER_COLOR_KEYS)) {
+    if (name.toLowerCase().includes(key.toLowerCase())) return palette[role];
   }
-  return "#0d9488";
+  return palette.source2;
 }
 
 export const STATUS_STYLES: Record<string, { pill: string; dot: string; text: string }> = {
   PASS: {
-    pill: "bg-success/10 text-success",
-    dot: "bg-success",
-    text: "text-success",
+    pill: "bg-healthy/10 text-healthy",
+    dot: "bg-healthy",
+    text: "text-healthy",
   },
   WARN: {
-    pill: "bg-warning/10 text-warning",
-    dot: "bg-warning",
-    text: "text-warning",
+    pill: "bg-delayed/10 text-delayed",
+    dot: "bg-delayed",
+    text: "text-delayed",
   },
   FAIL: {
-    pill: "bg-danger/10 text-danger",
-    dot: "bg-danger",
-    text: "text-danger",
+    pill: "bg-failed/10 text-failed",
+    dot: "bg-failed",
+    text: "text-failed",
   },
 };
 
 export function statusStyle(status: string) {
   return STATUS_STYLES[status.toUpperCase()] ?? STATUS_STYLES.WARN;
+}
+
+export function qualityStatus(status: string): "PASS" | "WARN" | "FAIL" {
+  if (status === "HEALTHY") return "PASS";
+  if (status === "CRITICAL FAIL") return "FAIL";
+  return "WARN";
 }

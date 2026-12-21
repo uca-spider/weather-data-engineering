@@ -20,8 +20,7 @@ export default async function QualityPage() {
     return (
       <>
         <PageIntro
-          eyebrow="Data Quality"
-          title="Quality observability"
+          title="Data quality"
           description="Automated checks run at the end of every pipeline execution."
         />
         <ErrorPanel message={err instanceof Error ? err.message : undefined} />
@@ -30,11 +29,10 @@ export default async function QualityPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageIntro
-        eyebrow="Data Quality"
-        title="Quality observability"
-        description="Every pipeline run logs four checks — freshness, city completeness, tropical climate range and schedule gap — to the audit table."
+        title="Data quality"
+        description="Four checks run after every pipeline execution: freshness, city completeness, tropical climate range and schedule gap."
       />
       <QualityClient overview={overview} runs={history.runs} logs={logs.logs} />
     </div>

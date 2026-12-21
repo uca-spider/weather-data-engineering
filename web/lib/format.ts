@@ -76,10 +76,22 @@ export function humanizeStatus(status: string): string {
     .join(" ");
 }
 
+export const TEMP_BANDS = [
+  { label: "<26°C", color: "rgb(var(--running))" },
+  { label: "26–29°C", color: "rgb(var(--source-2))" },
+  { label: "29–31°C", color: "rgb(var(--delayed))" },
+  { label: "31–33°C", color: "rgb(var(--source-3))" },
+  { label: "33°C+", color: "rgb(var(--failed))" },
+] as const;
+
+export function tempBand(temp: number): number {
+  if (temp < 26) return 0;
+  if (temp < 29) return 1;
+  if (temp < 31) return 2;
+  if (temp < 33) return 3;
+  return 4;
+}
+
 export function tempColor(temp: number): string {
-  if (temp < 26) return "#0ea5e9";
-  if (temp < 29) return "#14b8a6";
-  if (temp < 31) return "#f59e0b";
-  if (temp < 33) return "#f97316";
-  return "#ef4444";
+  return TEMP_BANDS[tempBand(temp)].color;
 }

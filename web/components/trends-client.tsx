@@ -1,9 +1,8 @@
 "use client";
 
+import { useTheme } from "next-themes";
 import { Fragment, useMemo, useState } from "react";
 import {
-  Area,
-  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
@@ -16,9 +15,10 @@ import {
   YAxis,
 } from "recharts";
 
-import { formatShortDate } from "@/lib/format";
+import { TEMP_BANDS, formatShortDate, tempBand } from "@/lib/format";
+import { PALETTE, type Palette } from "@/lib/palette";
 import type { DailyTrend } from "@/lib/types";
-import { CITY_COLORS, weatherColor } from "@/lib/weather";
+import { cityColor, weatherColor } from "@/lib/weather";
 
 type ChartRow = { date: string } & Record<string, number | string>;
 type WeatherRow = { city: string } & Record<string, number | string>;
@@ -30,18 +30,6 @@ const RANGES = [
   { label: "90d", days: 90 },
   { label: "All", days: 0 },
 ];
-
-const axisTick = { fill: "hsl(var(--muted-foreground))", fontSize: 11 };
-const axisLine = { stroke: "hsl(var(--border))" };
-const gridStroke = "hsl(var(--border))";
-const tooltipStyle = {
-  backgroundColor: "hsl(var(--card))",
-  border: "1px solid hsl(var(--border))",
-  borderRadius: 12,
-  color: "hsl(var(--foreground))",
-  fontSize: 12,
-  boxShadow: "0 12px 32px -16px rgba(15, 23, 42, 0.4)",
-};
 
 function ChartCard({
   title,
@@ -57,7 +45,7 @@ function ChartCard({
   return (
     <div className={`card card-pad ${className ?? ""}`}>
       <div className="mb-4">
-        <h2 className="font-display text-base font-semibold">{title}</h2>
+        <h2 className="text-base font-semibold">{title}</h2>
         {subtitle ? <p className="text-xs text-muted-foreground">{subtitle}</p> : null}
       </div>
       {children}
@@ -87,22 +75,22 @@ function round1(v: number): number {
   return Math.round(v * 10) / 10;
 }
 
-function heatCellStyle(temp?: number) {
+function heatCellStyle(temp: number | undefined, palette: Palette) {
   if (temp == null) return {};
-  const bg =
-    temp < 26
-      ? "#bae6fd"
-      : temp < 28
-        ? "#99f6e4"
-        : temp < 30
-          ? "#fde68a"
-          : temp < 32
-            ? "#fdba74"
-            : "#fca5a5";
-  return { backgroundColor: bg, color: "#0f172a" };
+  const colors = [
+    palette.running,
+    palette.source2,
+    palette.delayed,
+    palette.source3,
+    palette.failed,
+  ];
+  return { backgroundColor: colors[tempBand(temp)] };
 }
 
 export function TrendsClient({ rows }: { rows: DailyTrend[] }) {
+  const { resolvedTheme } = useTheme();
+  const palette = PALETTE[resolvedTheme === "dark" ? "dark" : "light"];
+
   const allCities = useMemo(
     () => Array.from(new Set(rows.map((r) => r.city_name))).sort(),
     [rows],
@@ -183,7 +171,18 @@ export function TrendsClient({ rows }: { rows: DailyTrend[] }) {
     }));
   }, [filtered, selected, heatDates]);
 
-  const colorOf = (city: string) => CITY_COLORS[allCities.indexOf(city) % CITY_COLORS.length];
+  const colorOf = (city: string) => cityColor(allCities.indexOf(city), palette);
+
+  const axisTick = { fill: palette.muted, fontSize: 11 };
+  const axisLine = { stroke: palette.border };
+  const gridStroke = palette.border;
+  const tooltipStyle = {
+    backgroundColor: palette.panel,
+    border: `1px solid ${palette.border}`,
+    borderRadius: 6,
+    color: palette.text,
+    fontSize: 12,
+  };
 
   const toggleCity = (city: string) => {
     setSelected((prev) =>
@@ -200,8 +199,8 @@ export function TrendsClient({ rows }: { rows: DailyTrend[] }) {
   }
 
   return (
-    <div className="space-y-5">
-      <div className="card card-pad flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+    <div className="space-y-4">
+      <div className="card card-pad flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-2">
           <span className="label-caps mr-1">Cities</span>
           {allCities.map((city) => {
@@ -211,28 +210,28 @@ export function TrendsClient({ rows }: { rows: DailyTrend[] }) {
                 key={city}
                 type="button"
                 onClick={() => toggleCity(city)}
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors ${
                   active
-                    ? "border-primary/40 bg-accent text-accent-foreground"
+                    ? "border-primary/40 bg-primary/10 text-primary"
                     : "text-muted-foreground hover:bg-muted hover:text-foreground"
                 }`}
               >
                 <span
                   className="h-2 w-2 rounded-full"
-                  style={{ background: active ? colorOf(city) : "hsl(var(--muted-foreground))" }}
+                  style={{ background: active ? colorOf(city) : palette.muted }}
                 />
                 {city}
               </button>
             );
           })}
         </div>
-        <div className="flex items-center gap-1 rounded-lg border p-1">
+        <div className="flex items-center gap-0.5 rounded-md border p-0.5">
           {RANGES.map((r) => (
             <button
               key={r.label}
               type="button"
               onClick={() => setRange(r.days)}
-              className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
+              className={`rounded px-2.5 py-1 text-xs font-semibold transition-colors ${
                 range === r.days
                   ? "bg-primary text-primary-foreground"
                   : "text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -244,10 +243,7 @@ export function TrendsClient({ rows }: { rows: DailyTrend[] }) {
         </div>
       </div>
 
-      <ChartCard
-        title="Daily average temperature"
-        subtitle="dbt marts · agg_daily_weather · °C per city"
-      >
+      <ChartCard title="Daily average temperature" subtitle="°C per city">
         <ResponsiveContainer width="100%" height={320}>
           <LineChart data={tempRows} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
             <CartesianGrid stroke={gridStroke} strokeDasharray="3 3" vertical={false} />
@@ -259,7 +255,13 @@ export function TrendsClient({ rows }: { rows: DailyTrend[] }) {
               tickLine={false}
               minTickGap={28}
             />
-            <YAxis tick={axisTick} axisLine={false} tickLine={false} domain={["auto", "auto"]} unit="°" />
+            <YAxis
+              tick={axisTick}
+              axisLine={false}
+              tickLine={false}
+              domain={["auto", "auto"]}
+              unit="°"
+            />
             <Tooltip contentStyle={tooltipStyle} labelFormatter={(v) => formatShortDate(String(v))} />
             <Legend wrapperStyle={{ fontSize: 12 }} iconType="circle" iconSize={8} />
             {selected.map((city) => (
@@ -271,17 +273,18 @@ export function TrendsClient({ rows }: { rows: DailyTrend[] }) {
                 stroke={colorOf(city)}
                 strokeWidth={2}
                 dot={false}
-                activeDot={{ r: 4 }}
+                activeDot={{ r: 3 }}
                 unit="°C"
                 connectNulls
+                isAnimationActive={false}
               />
             ))}
           </LineChart>
         </ResponsiveContainer>
       </ChartCard>
 
-      <div className="grid gap-5 lg:grid-cols-2">
-        <ChartCard title="Average humidity" subtitle="Daily average relative humidity (%)">
+      <div className="grid gap-4 lg:grid-cols-2">
+        <ChartCard title="Average humidity" subtitle="Relative humidity (%)">
           <ResponsiveContainer width="100%" height={260}>
             <LineChart data={humidityRows} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
               <CartesianGrid stroke={gridStroke} strokeDasharray="3 3" vertical={false} />
@@ -293,7 +296,13 @@ export function TrendsClient({ rows }: { rows: DailyTrend[] }) {
                 tickLine={false}
                 minTickGap={28}
               />
-              <YAxis tick={axisTick} axisLine={false} tickLine={false} unit="%" domain={[40, 100]} />
+              <YAxis
+                tick={axisTick}
+                axisLine={false}
+                tickLine={false}
+                unit="%"
+                domain={[40, 100]}
+              />
               <Tooltip contentStyle={tooltipStyle} labelFormatter={(v) => formatShortDate(String(v))} />
               {selected.map((city) => (
                 <Line
@@ -304,23 +313,19 @@ export function TrendsClient({ rows }: { rows: DailyTrend[] }) {
                   stroke={colorOf(city)}
                   strokeWidth={2}
                   dot={false}
+                  activeDot={{ r: 3 }}
                   unit="%"
                   connectNulls
+                  isAnimationActive={false}
                 />
               ))}
             </LineChart>
           </ResponsiveContainer>
         </ChartCard>
 
-        <ChartCard title="Average wind speed" subtitle="Daily average wind speed (m/s)">
+        <ChartCard title="Average wind speed" subtitle="m/s">
           <ResponsiveContainer width="100%" height={260}>
-            <AreaChart data={windRows} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
-              <defs>
-                <linearGradient id="windGradient" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#0ea5e9" stopOpacity={0.35} />
-                  <stop offset="100%" stopColor="#0ea5e9" stopOpacity={0.02} />
-                </linearGradient>
-              </defs>
+            <LineChart data={windRows} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
               <CartesianGrid stroke={gridStroke} strokeDasharray="3 3" vertical={false} />
               <XAxis
                 dataKey="date"
@@ -333,52 +338,70 @@ export function TrendsClient({ rows }: { rows: DailyTrend[] }) {
               <YAxis tick={axisTick} axisLine={false} tickLine={false} unit=" m/s" />
               <Tooltip contentStyle={tooltipStyle} labelFormatter={(v) => formatShortDate(String(v))} />
               {selected.map((city) => (
-                <Area
+                <Line
                   key={city}
                   type="monotone"
                   dataKey={city}
                   name={city}
                   stroke={colorOf(city)}
-                  fill="url(#windGradient)"
-                  fillOpacity={0.5}
                   strokeWidth={2}
+                  dot={false}
+                  activeDot={{ r: 3 }}
                   unit=" m/s"
                   connectNulls
+                  isAnimationActive={false}
                 />
               ))}
-            </AreaChart>
+            </LineChart>
           </ResponsiveContainer>
         </ChartCard>
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className="grid gap-4 lg:grid-cols-2">
         <ChartCard
           title="Temperature range by city"
-          subtitle="Average daily minimum vs maximum over the selected period"
+          subtitle="Average daily min vs max over the selected period"
         >
           <ResponsiveContainer width="100%" height={260}>
             <BarChart data={rangeData} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
               <CartesianGrid stroke={gridStroke} strokeDasharray="3 3" vertical={false} />
               <XAxis dataKey="city" tick={axisTick} axisLine={axisLine} tickLine={false} />
               <YAxis tick={axisTick} axisLine={false} tickLine={false} unit="°" />
-              <Tooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted) / 0.5)" }} />
+              <Tooltip
+                contentStyle={tooltipStyle}
+                cursor={{ fill: palette.border, fillOpacity: 0.35 }}
+              />
               <Legend wrapperStyle={{ fontSize: 12 }} iconType="circle" iconSize={8} />
-              <Bar dataKey="min" name="Avg min" fill="#0ea5e9" radius={[4, 4, 0, 0]} unit="°C" />
-              <Bar dataKey="max" name="Avg max" fill="#f43f5e" radius={[4, 4, 0, 0]} unit="°C" />
+              <Bar
+                dataKey="min"
+                name="Avg min"
+                fill={palette.running}
+                radius={[2, 2, 0, 0]}
+                unit="°C"
+                isAnimationActive={false}
+              />
+              <Bar
+                dataKey="max"
+                name="Avg max"
+                fill={palette.source3}
+                radius={[2, 2, 0, 0]}
+                unit="°C"
+                isAnimationActive={false}
+              />
             </BarChart>
           </ResponsiveContainer>
         </ChartCard>
 
-        <ChartCard
-          title="Dominant weather"
-          subtitle="Number of days per dominant condition"
-        >
+        <ChartCard title="Dominant weather" subtitle="Days per dominant condition">
           <ResponsiveContainer width="100%" height={260}>
             <BarChart data={weatherData} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
               <CartesianGrid stroke={gridStroke} strokeDasharray="3 3" vertical={false} />
               <XAxis dataKey="city" tick={axisTick} axisLine={axisLine} tickLine={false} />
               <YAxis tick={axisTick} axisLine={false} tickLine={false} allowDecimals={false} />
-              <Tooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted) / 0.5)" }} />
+              <Tooltip
+                contentStyle={tooltipStyle}
+                cursor={{ fill: palette.border, fillOpacity: 0.35 }}
+              />
               <Legend wrapperStyle={{ fontSize: 12 }} iconType="circle" iconSize={8} />
               {weatherKeys.map((key) => (
                 <Bar
@@ -386,8 +409,9 @@ export function TrendsClient({ rows }: { rows: DailyTrend[] }) {
                   dataKey={key}
                   name={key}
                   stackId="weather"
-                  fill={weatherColor(key)}
-                  radius={[3, 3, 0, 0]}
+                  fill={weatherColor(key, palette)}
+                  radius={[2, 2, 0, 0]}
+                  isAnimationActive={false}
                 />
               ))}
             </BarChart>
@@ -397,7 +421,7 @@ export function TrendsClient({ rows }: { rows: DailyTrend[] }) {
 
       <ChartCard
         title="Temperature heatmap"
-        subtitle="Average temperature per city per day (last 30 days in range)"
+        subtitle="Daily average temperature, last 30 days in range"
       >
         <div className="thin-scroll overflow-x-auto">
           <div
@@ -418,8 +442,8 @@ export function TrendsClient({ rows }: { rows: DailyTrend[] }) {
                 {row.values.map((cell) => (
                   <div
                     key={cell.date}
-                    className="h-6 rounded-[3px] border border-black/5"
-                    style={heatCellStyle(cell.value)}
+                    className="h-6 rounded-sm border border-border/60"
+                    style={heatCellStyle(cell.value, palette)}
                     title={
                       cell.value == null
                         ? `${row.city} · ${cell.date} · no data`
@@ -432,21 +456,23 @@ export function TrendsClient({ rows }: { rows: DailyTrend[] }) {
           </div>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
-          <span className="inline-flex items-center gap-1">
-            <span className="h-3 w-3 rounded-sm" style={{ background: "#bae6fd" }} /> &lt;26°C
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="h-3 w-3 rounded-sm" style={{ background: "#99f6e4" }} /> 26–28°C
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="h-3 w-3 rounded-sm" style={{ background: "#fde68a" }} /> 28–30°C
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="h-3 w-3 rounded-sm" style={{ background: "#fdba74" }} /> 30–32°C
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="h-3 w-3 rounded-sm" style={{ background: "#fca5a5" }} /> &gt;32°C
-          </span>
+          {TEMP_BANDS.map((band, i) => (
+            <span key={band.label} className="inline-flex items-center gap-1.5">
+              <span
+                className="h-2.5 w-2.5 rounded-sm"
+                style={{
+                  background: [
+                    palette.running,
+                    palette.source2,
+                    palette.delayed,
+                    palette.source3,
+                    palette.failed,
+                  ][i],
+                }}
+              />
+              {band.label}
+            </span>
+          ))}
         </div>
       </ChartCard>
     </div>

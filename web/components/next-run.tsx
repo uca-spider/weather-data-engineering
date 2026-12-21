@@ -1,6 +1,5 @@
 "use client";
 
-import { Clock } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { formatWib, formatWibTime } from "@/lib/format";
@@ -37,12 +36,7 @@ export function NextRun() {
   }, []);
 
   if (!now) {
-    return (
-      <span className="hidden items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium text-muted-foreground md:inline-flex">
-        <Clock className="h-3.5 w-3.5" />
-        Next run —
-      </span>
-    );
+    return <span className="hidden text-xs text-muted-foreground md:inline">Next run —</span>;
   }
 
   const next = nextRuns(now, 1)[0];
@@ -50,12 +44,14 @@ export function NextRun() {
 
   return (
     <span
-      className="hidden items-center gap-1.5 rounded-full border bg-muted/50 px-3 py-1.5 text-xs font-medium text-muted-foreground md:inline-flex"
+      className="hidden text-xs text-muted-foreground md:inline"
       title={`Next scheduled run at ${formatWib(next.toISOString())}`}
     >
-      <Clock className="h-3.5 w-3.5 text-primary" />
-      Next run in <span className="font-semibold text-foreground">{formatCountdown(next.getTime() - now.getTime())}</span>
-      <span className="text-muted-foreground/70">· {wibLabel}</span>
+      Next run in{" "}
+      <span className="font-medium tabular-nums text-foreground">
+        {formatCountdown(next.getTime() - now.getTime())}
+      </span>{" "}
+      · {wibLabel}
     </span>
   );
 }
