@@ -1,0 +1,22 @@
+# Keep Cloud Build source archives small and free of local-only files.
+# The pipeline image only needs requirements-pipeline.txt, src/ and dbt/.
+.git
+.github
+airflow/
+api/
+credentials/
+docs/
+great_expectations/
+node_modules/
+tests/
+venv/
+.venv/
+web/
+.env
+.env.*
+docker-build.log
+package.json
+package-lock.json
+requirements.txt
+requirements-dashboard.txt
+*.md

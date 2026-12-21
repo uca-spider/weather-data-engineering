@@ -504,6 +504,17 @@ would cost roughly $0.27/month at this size.
   ```
 
   Only the two `:latest` images are kept between deploys (~197 MB total).
+- Cloud Build uploads source snapshots to its default staging bucket
+  (`gs://PROJECT_ID_cloudbuild/source/`). The repo-level and `api/` `.gcloudignore`
+  files keep those archives small (no `venv/`, `node_modules/`, `web/` or local
+  `api/bin/*.exe`), and the lifecycle policy in
+  `infra/gcs-cloudbuild-lifecycle.json` deletes snapshots older than 1 day. Apply it
+  with:
+
+  ```bash
+  gcloud storage buckets update gs://PROJECT_ID_cloudbuild \
+    --lifecycle-file infra/gcs-cloudbuild-lifecycle.json
+  ```
 
 ### Verify
 

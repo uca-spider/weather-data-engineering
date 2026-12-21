@@ -1,0 +1,7 @@
+# Do not upload local binaries or secrets; Docker builds from source.
+bin/
+*.exe
+*.exe~
+.env
+.env.*
+.git

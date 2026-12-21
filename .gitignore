@@ -11,6 +11,7 @@ credentials/
 !dbt/packages.json
 !great_expectations/great_expectations.yml
 !infra/artifact-cleanup-policy.json
+!infra/gcs-cloudbuild-lifecycle.json
 gcp-credentials.json
 service-account-key.json
 
